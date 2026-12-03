@@ -18,7 +18,7 @@ const log = getLogger('services.analytics_layout');
 
 /** Every page's items, in built-in order. The frontend has the labels for the same ids. */
 export const LAYOUT_CATALOG = {
-  overview: ['summary', 'directions', 'queueService', 'dailyCharts', 'byDid', 'byHour'],
+  overview: ['summary', 'directions', 'queueService', 'traffic', 'statusMix', 'whoEnded'],
   queues: ['queueCards', 'compare', 'detail'],
   agents: [
     'total_calls', 'answered_calls', 'inbound_calls', 'outbound_calls', 'internal_calls',

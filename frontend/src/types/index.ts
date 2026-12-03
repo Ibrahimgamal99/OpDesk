@@ -754,3 +754,22 @@ export interface DidVolume {
   answered: number;
 }
 
+
+/** GET /api/analytics/trend week_hour: calls by weekday (0 = Monday) x hour, per direction. */
+export interface WeekHourMatrices {
+  inbound: number[][];
+  inbound_answered: number[][];
+  outbound: number[][];
+  internal: number[][];
+}
+
+/** Who ended the answered calls of one direction. */
+export interface EndedByCounts { agent: number; customer: number; system: number; unknown: number }
+
+/** GET /api/analytics/call-mix: the period's calls by result, and who ended the answered ones. */
+export interface CallMixResponse {
+  period: { from: string; to: string };
+  total: number;
+  statuses: { status: string; total: number; inbound: number; outbound: number; internal: number }[];
+  ended_by: { inbound: EndedByCounts; outbound: EndedByCounts };
+}

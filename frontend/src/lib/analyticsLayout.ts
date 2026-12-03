@@ -16,9 +16,9 @@ export const LAYOUT_ITEMS: Record<LayoutPage, Array<{ id: string; key: string; f
     { id: 'summary', key: 'analytics.layout.items.summary', fallback: 'Headline figures' },
     { id: 'directions', key: 'analytics.layout.items.directions', fallback: 'Inbound and outbound' },
     { id: 'queueService', key: 'analytics.overview.queueService', fallback: 'Queue service' },
-    { id: 'dailyCharts', key: 'analytics.layout.items.dailyCharts', fallback: 'Calls per day (by direction, inbound outcomes)' },
-    { id: 'byDid', key: 'analytics.overview.byDid', fallback: 'Inbound calls by DID' },
-    { id: 'byHour', key: 'analytics.overview.byHour', fallback: 'Calls by hour of day' },
+    { id: 'traffic', key: 'analytics.overview.traffic', fallback: 'Traffic & Patterns' },
+    { id: 'statusMix', key: 'analytics.overview.statusMix', fallback: 'Call results' },
+    { id: 'whoEnded', key: 'analytics.overview.whoEnded', fallback: 'Who ended the call' },
   ],
   queues: [
     { id: 'queueCards', key: 'analytics.layout.items.queueCards', fallback: 'One card per queue' },
