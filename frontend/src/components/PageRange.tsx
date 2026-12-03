@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { RangePicker } from './ui';
-import { type DateRange, rangePresets, todayStr } from './analyticsUtils';
+import { type DateRange, type QuickSelect, rangePresets, todayStr } from './analyticsUtils';
 
 /**
  * ui/RangePicker bound to this app: its preset list, its translations, its
@@ -24,13 +24,16 @@ export function PageRange({ value, onChange }: PageRangeProps) {
   return (
     <RangePicker
       value={value}
-      onChange={onChange}
-      presets={rangePresets(t)}
+      // A picked preset travels with the dates, so App can roll "Today" over at midnight.
+      onChange={(r, preset) => onChange(preset ? { ...r, preset: preset as QuickSelect } : r)}
+      // Functions, not values: built when the picker draws, so a page left open overnight
+      // still offers today's "Today" (a value would hold the date of this component's last render).
+      presets={() => rangePresets(t)}
       label={t('analytics.period.label', 'Date range')}
       customLabel={t('analytics.period.custom')}
       // Calls cannot happen in the future, so an end date past today would only
       // ever return the same rows as today.
-      max={todayStr()}
+      max={() => todayStr()}
       locale={i18n.language}
     />
   );
