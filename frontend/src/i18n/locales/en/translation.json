@@ -422,6 +422,53 @@
         "fromPbx": "From PBX"
       },
       "delayMs": "{{ms}} ms delay"
+    },
+    "adv": {
+      "badTime": "Seconds, or m:ss",
+      "min": "At least",
+      "max": "At most",
+      "title": "Advanced search",
+      "hint": "Every field is optional and they combine. Call ID and Unique ID are exact and search all history.",
+      "callId": "Call ID (exact)",
+      "uniqueId": "Unique ID (exact, any leg)",
+      "number": "Number",
+      "did": "DID (the number dialled)",
+      "agent": "Agent extension",
+      "queue": "Queue",
+      "trunk": "Trunk",
+      "cause": "Hangup cause",
+      "any": "Any",
+      "endedBy": "Ended by",
+      "recording": "Recording",
+      "recorded": "Recorded",
+      "notRecorded": "Not recorded",
+      "duration": "Duration",
+      "talk": "Talk time",
+      "wait": "Wait (inbound)",
+      "reset": "Reset",
+      "apply": "Search",
+      "didShort": "DID",
+      "uniqueIdShort": "Unique ID",
+      "active": "{{count}} advanced filters",
+      "numberPh": "Caller or destination"
+    },
+    "cause": {
+      "16": "Normal clearing",
+      "17": "User busy",
+      "18": "No user responding",
+      "19": "No answer",
+      "20": "Subscriber absent",
+      "21": "Call rejected",
+      "1": "Unallocated number",
+      "3": "No route to destination",
+      "27": "Destination out of order",
+      "28": "Invalid number format",
+      "31": "Normal, unspecified",
+      "34": "No circuit available",
+      "38": "Network out of order",
+      "41": "Temporary failure",
+      "42": "Switching congestion",
+      "127": "Interworking, unspecified"
     }
   },
   "recordings": {
@@ -1541,7 +1588,10 @@
       "dow": "Weekday",
       "day": "Day",
       "week": "Week",
-      "month": "Month"
+      "month": "Month",
+      "didPick": "Line (DID)",
+      "allDids": "Every line",
+      "did": "Line (DID)"
     },
     "activity": {
       "none": "No activity recorded in this period",

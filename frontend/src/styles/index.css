@@ -7640,3 +7640,60 @@ a.btn { text-decoration: none; }
 .an-ended-swatch { inline-size: 10px; block-size: 10px; border-radius: 3px; background: var(--swatch); }
 .an-traffic-switch { flex-wrap: wrap; }
 .an-heat-switch { align-self: flex-start; flex-wrap: wrap; }
+
+/* Call History -> Advanced search: field-by-field investigation of calls. */
+.cl-adv {
+  margin: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.cl-adv-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.cl-adv-head strong { display: inline-flex; align-items: center; gap: var(--space-1h); }
+.cl-adv-head .btn-icon { margin-inline-start: auto; }
+.cl-adv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+.cl-adv-ranges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-3);
+}
+.cl-adv-range { display: flex; flex-direction: column; gap: var(--space-1); }
+.cl-adv-range-label { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--text-secondary); }
+.cl-adv-range .u-row > * { flex: 1; min-width: 0; }
+.cl-adv-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.cl-adv-count {
+  min-width: 1.25rem;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--accent-primary);
+  color: var(--text-on-accent, #fff);
+  font-size: var(--text-xs);
+  line-height: 1.25rem;
+  text-align: center;
+}
+.cl-adv-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-3) 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+/* The call's DID, trunk, hangup cause and leg id in its journey header. */
+.cl-journey-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px var(--space-3);
+  margin: 0;
+  font-size: var(--text-xs);
+}
+.cl-journey-facts dt { color: var(--text-muted); font-weight: var(--weight-semibold); }
+.cl-journey-facts dd { margin: 0; color: var(--text-primary); }

@@ -134,6 +134,11 @@ export async function callSearchSql(search: unknown): Promise<[string, Params]> 
   const like = '%' + likeEscape(term) + '%';
   const parts = ['linkedid LIKE ?', 'uniqueid LIKE ?', 'src LIKE ?', 'dst LIKE ?', 'cnam LIKE ?'];
   const params: Params = [like, like, like, like, like];
+  // The number the caller dialled, where the CDR records it.
+  if (await cdrHasColumn('did')) {
+    parts.push('did LIKE ?');
+    params.push(like);
+  }
   const [exts, tails] = await namesMatching(term);
   if (exts.length) {
     const [sql, extParams] = cdrExtensionMatch(exts);
@@ -367,6 +372,10 @@ export interface CallLogQuery {
    */
   allowedQueues?: SqlValue[] | null;
   search?: string | null;
+  /** Exact Call ID: the call whose linkedid this is. */
+  callId?: string | null;
+  /** Exact Unique ID: the call one of whose legs has this uniqueid. */
+  uniqueId?: string | null;
   /** Leave out supervision calls (ChanSpy legs): what an agent's history never shows. */
   excludeSupervision?: boolean;
   /** 'desc' (newest first, the default) or 'asc'. */
@@ -470,8 +479,18 @@ async function callLogFilter(opts: CallLogQuery): Promise<CallLogFilter> {
     }
   }
 
-  if (search) {
-    const [searchSql, searchParams] = await callSearchSql(search);
+  // Each leg-level match (the free search, an exact Call ID, an exact Unique ID) selects the
+  // calls one of whose legs it matches; several together keep the calls ALL of them select,
+  // even when each matches a different leg.
+  const legMatches: Array<[string, Params]> = [];
+  if (search) legMatches.push(await callSearchSql(search));
+  const callId = truthy(opts.callId) ? pyStr(opts.callId).trim() : '';
+  const uniqueId = truthy(opts.uniqueId) ? pyStr(opts.uniqueId).trim() : '';
+  if (callId) legMatches.push(['linkedid = ?', [callId]]);
+  if (uniqueId) legMatches.push(['uniqueid = ?', [uniqueId]]);
+  let matchedSet = null as Set<string> | null;
+  const overflow: Array<[string, Params]> = [];
+  for (const [searchSql, searchParams] of legMatches) {
     const scanConds = [...subConds, searchSql];
     const scanParams: Params = [...subParams, ...searchParams];
     if (allowedExtensions !== null) {
@@ -484,18 +503,30 @@ async function callLogFilter(opts: CallLogQuery): Promise<CallLogFilter> {
       [...scanParams, SEARCH_PUSHDOWN_MAX + 1],
       'cdr',
     );
-    const matched = scanned.filter((r) => truthy(r.linkedid)).map((r) => r.linkedid as SqlValue);
-    if (!matched.length) {
+    const ids = scanned.filter((r) => truthy(r.linkedid)).map((r) => pyStr(r.linkedid));
+    if (!ids.length) {
       out.none = true;
       return out;
     }
-    if (matched.length <= SEARCH_PUSHDOWN_MAX) {
-      subConds.push('linkedid IN (' + placeholders(matched.length) + ')');
-      subParams.push(...matched);
-    } else {
-      out.conditions.push('first_leg.linkedid IN (SELECT linkedid FROM cdr WHERE ' + searchSql + ')');
-      out.params.push(...searchParams);
+    if (ids.length > SEARCH_PUSHDOWN_MAX) {
+      overflow.push([searchSql, searchParams]);
+      continue;
     }
+    const prev: Set<string> | null = matchedSet;
+    matchedSet = new Set(prev ? ids.filter((id) => prev.has(id)) : ids);
+    if (!matchedSet.size) {
+      out.none = true;
+      return out;
+    }
+  }
+  if (matchedSet) {
+    const ids = [...matchedSet] as SqlValue[];
+    subConds.push('linkedid IN (' + placeholders(ids.length) + ')');
+    subParams.push(...ids);
+  }
+  for (const [searchSql, searchParams] of overflow) {
+    out.conditions.push('first_leg.linkedid IN (SELECT linkedid FROM cdr WHERE ' + searchSql + ')');
+    out.params.push(...searchParams);
   }
   out.subWhere = subConds.length ? 'WHERE ' + subConds.join(' AND ') : '';
   out.subParams = subParams;

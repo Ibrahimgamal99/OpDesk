@@ -27,6 +27,7 @@ import {
   callLogPage,
   callStatus,
   type CallLogFilters,
+  type SecsRange,
   matchesCallLogFilters,
 } from '../../services/call-log';
 import {
@@ -77,14 +78,48 @@ function qSet(q: QueryParams, name: string, upper = true): Set<string> | null {
  * used), call_type (IN/OUT/INTERNAL), app (queue/ivr/direct), route (a route or its side:
  * inbound/outbound/internal), each a comma list or repeated.
  */
+/** A whole number of seconds from 0, or null when absent; a 400 that names it otherwise. */
+function qSecs(q: QueryParams, name: string): number | null {
+  const s = (qStr(q, name, null) ?? '').trim();
+  if (!s) return null;
+  if (!/^\d{1,7}$/.test(s)) throw new HttpError(400, `${name} must be a whole number of seconds`);
+  return Number(s);
+}
+
+function qRange(q: QueryParams, name: string): SecsRange | null {
+  const min = qSecs(q, `min_${name}`);
+  const max = qSecs(q, `max_${name}`);
+  return min === null && max === null ? null : { min, max };
+}
+
 function qFilters(q: QueryParams): CallLogFilters {
   const status = qSet(q, 'status');
+  const rec = (qStr(q, 'has_recording', null) ?? '').trim();
   return {
     status: status ? new Set([...status].map((s) => callStatus(s) || s)) : null,
     callType: qSet(q, 'call_type'),
     app: qSet(q, 'app', false),
     route: qSet(q, 'route', false),
+    did: qSet(q, 'did', false),
+    queue: qSet(q, 'queue', false),
+    trunk: qSet(q, 'trunk', false),
+    hangupCause: qSet(q, 'hangup_cause', false),
+    endedBy: qSet(q, 'ended_by', false),
+    agent: qSet(q, 'agent', false),
+    number: (qStr(q, 'number', null) ?? '').trim() || null,
+    hasRecording: rec === '1' || rec === 'true' ? true : rec === '0' || rec === 'false' ? false : null,
+    duration: qRange(q, 'duration'),
+    talk: qRange(q, 'talk'),
+    wait: qRange(q, 'wait'),
   };
+}
+
+/** Exact Call ID / Unique ID: a whole id, never a pattern. */
+function qId(q: QueryParams, name: string): string | null {
+  const s = (qStr(q, name, null) ?? '').trim();
+  if (!s) return null;
+  if (s.length > 64 || !/^[\w.\-]+$/.test(s)) throw new HttpError(400, `${name} is not a call id`);
+  return s;
 }
 
 /** Role agent never sees supervision (see the module note); supervisors, admins and API keys do. */
@@ -141,7 +176,7 @@ const ENDED_BY_LABEL: Record<string, string> = { agent: 'Agent', customer: 'Cust
 
 export const CALL_LOG_CSV_HEADER = [
   'Date', 'Direction', 'From', 'To', 'Contact', 'Agent', 'Route', 'Queue', 'Duration (s)', 'Talk (s)',
-  'Status', 'Ended by', 'Recording', 'Call ID',
+  'Status', 'Ended by', 'Recording', 'Call ID', 'DID', 'Trunk', 'Hangup cause', 'Unique ID',
 ];
 
 /** One call-log row as the CSV line the Call History table shows. */
@@ -162,6 +197,10 @@ export function callLogCsvRow(r: Row): unknown[] {
     endedBy,
     r.recording_file ? 'Yes' : 'No',
     r.linkedid,
+    r.did ?? '',
+    r.trunk ?? '',
+    r.hangup_cause ?? '',
+    r.uniqueid ?? '',
   ];
 }
 
@@ -201,7 +240,10 @@ export class CallHistoryController {
     let dateFrom = qStr(q, 'date_from', null);
     const dateTo = qStr(q, 'date_to', null);
     const search = (qStr(q, 'search', null) || '').trim() || null;
-    if (!date && !dateFrom && !dateTo && !search) dateFrom = defaultDateFrom();
+    const callId = qId(q, 'call_id');
+    const uniqueId = qId(q, 'unique_id');
+    // A search or an exact id reaches all history; anything else defaults to 30 days.
+    if (!date && !dateFrom && !dateTo && !search && !callId && !uniqueId) dateFrom = defaultDateFrom();
     const p = principal(req);
     const agentView = hidesSupervision(p);
     const includeSupervision = !agentView && qBool(q, 'include_supervision', true);
@@ -215,6 +257,8 @@ export class CallHistoryController {
         allowedExtensions: historyExtensions(p),
         allowedQueues: historyQueues(p),
         search,
+        callId,
+        uniqueId,
         excludeSupervision: !includeSupervision,
         supervision: !agentView,
         order: qStr(q, 'order', 'desc') === 'asc' ? 'asc' : 'desc',
@@ -245,7 +289,9 @@ export class CallHistoryController {
     const p = principal(req);
     const includeSupervision = !hidesSupervision(p) && qBool(q, 'include_supervision', false);
     const filters = qFilters(q);
-    if (!date && !dateFrom && !dateTo && !search) dateFrom = defaultDateFrom();
+    const callId = qId(q, 'call_id');
+    const uniqueId = qId(q, 'unique_id');
+    if (!date && !dateFrom && !dateTo && !search && !callId && !uniqueId) dateFrom = defaultDateFrom();
     const allowedExtensions = historyExtensions(p);
     const allowedQueues = historyQueues(p);
 
@@ -259,6 +305,8 @@ export class CallHistoryController {
         allowedExtensions,
         allowedQueues,
         search,
+        callId,
+        uniqueId,
         excludeSupervision: !includeSupervision,
         enrich: false,
         outcomes: true,

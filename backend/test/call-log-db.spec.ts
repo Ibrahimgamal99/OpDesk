@@ -339,3 +339,31 @@ describe('supervisor scope: their queues too', () => {
     expect(String(q.mock.calls.at(-1)![0])).not.toContain('dst IN (?)');
   });
 });
+
+describe('exact Call ID / Unique ID', () => {
+  const q = pool.query as jest.Mock;
+  beforeEach(() => q.mockReset());
+
+  it('each id is its own exact scan, and together with a search only the calls all of them select stay', async () => {
+    q.mockImplementation(async (sql: string, params: unknown[]) => {
+      if (!sql.startsWith('SELECT DISTINCT linkedid FROM cdr')) return [];
+      if (sql.includes('linkedid = ?')) return [{ linkedid: 'L2' }];
+      if (sql.includes('uniqueid = ?')) return params.includes('1792247515.4') ? [{ linkedid: 'L2' }, { linkedid: 'L3' }] : [];
+      return [{ linkedid: 'L1' }, { linkedid: 'L2' }];
+    });
+    await getCallLogFromDb({ search: '0100', callId: 'L2', uniqueId: '1792247515.4', limit: 10 });
+    const scans = q.mock.calls.filter((c) => String(c[0]).startsWith('SELECT DISTINCT linkedid FROM cdr'));
+    expect(scans).toHaveLength(3);
+    expect(scans.some((c) => String(c[0]).includes('linkedid = ?') && c[1].includes('L2'))).toBe(true);
+    const list = q.mock.calls[q.mock.calls.length - 1];
+    expect(list[0].match(/linkedid IN \(\?\)/g)).toHaveLength(4);
+    expect(list[1].filter((v: unknown) => v === 'L2')).toHaveLength(4);
+    expect(list[1]).not.toContain('L1');
+  });
+
+  it('an id nothing matches reads no calls', async () => {
+    q.mockImplementation(async () => []);
+    expect(await getCallLogFromDb({ uniqueId: 'nope.1', limit: 10 })).toEqual([]);
+    expect(q.mock.calls.every((c) => !String(c[0]).includes('first_leg'))).toBe(true);
+  });
+});

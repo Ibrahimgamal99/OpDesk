@@ -127,6 +127,23 @@ describe('reports: distribution and service level', () => {
     });
   });
 
+  it('groups inbound calls by DID, busiest line first, each with its own peak', () => {
+    const rows = [
+      call({ linkedid: 'a', did: '0225550100' }),
+      call({ linkedid: 'b', did: '0225550100', calldate: at('2026-12-01T10:00:10'), status: 'ABANDONED', talk: 0, duration: 30 }),
+      call({ linkedid: 'c', did: '0225550199', calldate: at('2026-12-01T11:00:00') }),
+      call({ linkedid: 'd', did: null, call_type: 'OUT', app: 'direct' }),
+    ];
+    const out = R.buildDistribution(rows, 'did', R.bucketsFor('2026-12-01', '2026-12-01', 'did'), () => 20, 5);
+    expect(out.map((r) => [r.bucket, r.total_calls, r.inbound_answered, r.abandoned_calls, r.max_waiting])).toEqual([
+      ['0225550100', 2, 1, 1, 2], ['0225550199', 1, 1, 0, 1],
+    ]);
+    expect(R.didList(rows, { '0225550100': 'Sales line' })).toEqual([
+      { did: '0225550100', name: 'Sales line', calls: 2 }, { did: '0225550199', name: null, calls: 1 },
+    ]);
+    expect(R.distributionBy('did')).toBe('did');
+  });
+
   it('builds cumulative wait steps and call length bands', () => {
     const steps = R.waitSteps([5, 15, 400], [10, 20]);
     expect(steps).toEqual([

@@ -97,9 +97,9 @@ describe('/api/call-log/export', () => {
     const body = res.body as Buffer;
     expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const lines = body.subarray(3).toString('utf8').trimEnd().split('\r\n');
-    expect(lines[0]).toBe('Date,Direction,From,To,Contact,Agent,Route,Queue,Duration (s),Talk (s),Status,Ended by,Recording,Call ID');
-    expect(lines[1]).toBe('2026-10-17 17:31:55,Internal,199,100,"Ahmed, ""A""",100,direct,,4,0,BUSY,Agent (100),No,L');
-    expect(lines[2]).toBe("2026-10-17 18:00:00,Inbound,+201001234567,400,'=cmd(),101,queue,400,60,50,ANSWERED,Customer,Yes,N");
+    expect(lines[0]).toBe('Date,Direction,From,To,Contact,Agent,Route,Queue,Duration (s),Talk (s),Status,Ended by,Recording,Call ID,DID,Trunk,Hangup cause,Unique ID');
+    expect(lines[1]).toBe('2026-10-17 17:31:55,Internal,199,100,"Ahmed, ""A""",100,direct,,4,0,BUSY,Agent (100),No,L,,,,');
+    expect(lines[2]).toBe("2026-10-17 18:00:00,Inbound,+201001234567,400,'=cmd(),101,queue,400,60,50,ANSWERED,Customer,Yes,N,,,,");
     expect(lines).toHaveLength(3);
     expect(mocked(callLog).mock.calls[0][0]).toMatchObject({
       limit: 50000, allowedExtensions: ['100', '101'], enrich: false, outcomes: true, supervision: false,
