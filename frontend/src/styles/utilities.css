@@ -32,6 +32,7 @@
 .u-justify-center { justify-content: center; }
 .u-justify-end    { justify-content: flex-end; }
 .u-wrap     { flex-wrap: wrap; }
+.u-self-start { align-self: flex-start; }
 .u-nowrap   { white-space: nowrap; }
 .u-flex-1   { flex: 1; }
 .u-flex-none { flex: 0 0 auto; }

@@ -818,3 +818,148 @@
   font-size: var(--text-xs);
   color: var(--accent-danger);
 }
+
+/* ---------------------------------------------------------------------------
+   Report tabs: People, Traffic, Callers & lines, Call quality, Activity, Reports
+   --------------------------------------------------------------------------- */
+
+/* A figure that opens the calls it counted: reads as the number, underlines on hover. */
+.an-figure-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted transparent;
+  text-underline-offset: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.an-figure-link:hover,
+.an-figure-link:focus-visible {
+  color: var(--accent-primary);
+  text-decoration-color: currentColor;
+}
+.an-bar-clickable { cursor: pointer; }
+
+.an-export-group { display: inline-flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+
+/* Two cards side by side; one column on a narrow screen. */
+.an-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+@media (max-width: 900px) {
+  .an-grid-2 { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Figures in a figure cell stack and hug the end of the column. */
+.an-cell-end { align-items: flex-end; }
+.an-person-name .an-agent-name, .an-person-name > .u-semibold { white-space: nowrap; }
+/* Agent / Extension, beside the number under a name. */
+.an-kind {
+  display: inline-block;
+  margin-inline-start: var(--space-1h);
+  padding: 0 var(--space-1h);
+  border-radius: var(--radius-sm);
+  font-size: 0.68rem;
+  font-weight: var(--weight-semibold);
+  line-height: 1.5;
+}
+.an-person-name .an-kind:first-child { margin-inline-start: 0; }
+/* People: twelve columns fit a laptop screen with tighter cells. */
+.ui-table.an-people-table th, .ui-table.an-people-table td { padding-inline: var(--space-2); }
+.ui-table.an-people-table th:first-child, .ui-table.an-people-table td:first-child { padding-inline-start: var(--space-3); }
+.an-kind-agent { background: rgb(var(--accent-primary-rgb, 37 99 235) / 0.12); color: var(--accent-primary); }
+.an-kind-extension { background: var(--bg-tertiary); color: var(--text-secondary); }
+
+/* The drilldown's report slices (a number, a DID, an hour...): removable chips. */
+.an-slice-chip { gap: var(--space-1); }
+
+/* Traffic: group-by switch and the time-of-day window. */
+.an-dist-controls { align-items: center; }
+.an-tod { align-items: center; flex-wrap: wrap; }
+.an-tod .an-tod-input { width: 8.5rem; flex: none; padding-block: var(--space-1); }
+
+/* One person's page. */
+.an-person-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.an-person-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+.an-person-title h2 { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-semibold); }
+.an-person-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-3);
+}
+.an-person-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  min-width: 0;
+}
+.an-person-figure-label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-weight: var(--weight-semibold);
+}
+.an-person-figure-value {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.an-person-figure-hint { font-size: var(--text-xs); color: var(--text-muted); }
+
+/* Reports: the schedule form's report checklist. */
+.an-schedule-reports {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0 var(--space-3);
+}
+
+/* PDF: the browser prints the report alone, without the app around it. */
+@media print {
+  .sidebar, .sidebar-backdrop, .header, .softphone-fab, .u-no-print,
+  .ui-segmented, .ui-tabs, .an-tod { display: none !important; }
+  .main-content { margin: 0 !important; padding: 0 !important; }
+  body { background: #fff !important; }
+  .card, .an-person-figure { break-inside: avoid; box-shadow: none !important; }
+  .an-panel { overflow: visible !important; }
+}
+
+/* A view switch above a table keeps its own width, as in a toolbar row. */
+.u-col > .ui-segmented { align-self: flex-start; }
+
+/* Wide report tables scroll sideways with the person column pinned. */
+@media (min-width: 769px) {
+  .an-sticky-first th:first-child,
+  .an-sticky-first td:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--bg-card);
+  }
+  .an-sticky-first thead th:first-child { background: var(--bg-secondary); }
+  .an-sticky-first tbody tr:hover td:first-child { background: var(--bg-hover); }
+}
+.an-schedule-reports label { text-transform: none; letter-spacing: normal; font-weight: var(--weight-normal, 400); color: var(--text-primary); }
+/* On a phone a long view switch wraps instead of running off the screen. */
+@media (max-width: 768px) {
+  .an-tab-content .ui-segmented { flex-wrap: wrap; max-width: 100%; }
+}

@@ -16,6 +16,7 @@ import {
 import { Alert, Badge, Card, Dropdown, EmptyState, Tooltip } from './ui';
 import { FigureCard, VERDICT_TONE, type Metric } from './FigureCards';
 import { AnalyticsExportButton } from './AnalyticsExport';
+import { AnalyticsQueueActivity } from './AnalyticsQueueActivity';
 
 interface HeatmapProps {
   data: HeatmapData;
@@ -428,6 +429,7 @@ export function AnalyticsQueues({ dateRange }: Props) {
           title={t('analytics.export.queuesTitle', 'Every queue’s figures as a CSV file')} />
       </div>
       {['queueCards', 'compare', 'detail'].map((id) => <Fragment key={id}>{sections[id]}</Fragment>)}
+      <AnalyticsQueueActivity dateRange={dateRange} queues={queues.map((q) => ({ value: q.queue_extension, label: queueName(q) }))} />
     </div>
   );
 }

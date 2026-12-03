@@ -41,7 +41,19 @@ export interface ExploreFilter {
   agent?: string;
   /** 'queue' / 'direct' (inbound): the Queue and Direct counts' calls. */
   app?: string;
+  /** A report figure's own slice: an outside number, a DID, an hour (0-23), a weekday
+   *  (0 = Monday) or a time-of-day window. Shown as removable chips. */
+  number?: string;
+  did?: string;
+  hour?: string;
+  dow?: string;
+  tod_from?: string;
+  tod_to?: string;
 }
+
+/** The slice keys, in the order the chips show and the request sends them. */
+const SLICE_KEYS = ['number', 'did', 'hour', 'dow', 'tod_from', 'tod_to'] as const;
+type SliceKey = (typeof SLICE_KEYS)[number];
 
 interface Props { dateRange: DateRange; initial?: ExploreFilter }
 
@@ -57,8 +69,11 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
   const [direction, setDirection] = useState(initial?.direction ?? '');
   const [disposition, setDisposition] = useState(initial?.disposition ?? '');
   const [app, setApp] = useState(initial?.app ?? '');
+  const [slice, setSlice] = useState<Partial<Record<SliceKey, string>>>(() =>
+    Object.fromEntries(SLICE_KEYS.filter((k) => initial?.[k]).map((k) => [k, initial![k] as string])));
+  const sliceKey = JSON.stringify(slice);
 
-  const hasFilters = !!(queue || agent || direction || disposition || app);
+  const hasFilters = !!(queue || agent || direction || disposition || app || Object.keys(slice).length);
 
   function clearFilters() {
     setQueue('');
@@ -66,7 +81,21 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
     setDirection('');
     setDisposition('');
     setApp('');
+    setSlice({});
   }
+
+  const addSlice = (params: URLSearchParams) => {
+    for (const k of SLICE_KEYS) if (slice[k]) params.set(k, slice[k] as string);
+  };
+  const dowName = (d: string) => t(`analytics.dow.${['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'][Number(d)] ?? 'mon'}`);
+  // One chip per slice; the window's two ends are one chip.
+  const sliceChips: Array<{ keys: SliceKey[]; label: string }> = [
+    ...(slice.number ? [{ keys: ['number'] as SliceKey[], label: t('analytics.slice.number', { defaultValue: 'Number {{v}}', v: slice.number }) }] : []),
+    ...(slice.did ? [{ keys: ['did'] as SliceKey[], label: t('analytics.slice.did', { defaultValue: 'DID {{v}}', v: slice.did }) }] : []),
+    ...(slice.hour ? [{ keys: ['hour'] as SliceKey[], label: t('analytics.slice.hour', { defaultValue: '{{v}}:00 – {{v}}:59', v: slice.hour.padStart(2, '0') }) }] : []),
+    ...(slice.dow ? [{ keys: ['dow'] as SliceKey[], label: dowName(slice.dow) }] : []),
+    ...(slice.tod_from && slice.tod_to ? [{ keys: ['tod_from', 'tod_to'] as SliceKey[], label: `${slice.tod_from} – ${slice.tod_to}` }] : []),
+  ];
 
   const buildParams = useCallback((p: number) => {
     const params = new URLSearchParams({
@@ -81,12 +110,14 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
     if (direction)   params.set('direction', direction);
     if (disposition) params.set('disposition', disposition);
     if (app)         params.set('app', app);
+    addSlice(params);
     return params;
-  }, [dateRange, queue, agent, direction, disposition, app]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dateRange, queue, agent, direction, disposition, app, sliceKey]);
 
   useEffect(() => {
     setPage(1);
-  }, [dateRange, queue, agent, direction, disposition, app]);
+  }, [dateRange, queue, agent, direction, disposition, app, sliceKey]);
 
   const { data, loading, error } = useAnalyticsFetch(
     () => analyticsGet<DrilldownResponse>(`/api/analytics/drilldown?${buildParams(page)}`),
@@ -146,6 +177,8 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
       if (agent)       params.set('agent', agent);
       if (direction)   params.set('direction', direction);
       if (disposition) params.set('disposition', disposition);
+      if (app)         params.set('app', app);
+      addSlice(params);
       await downloadWithAuth(`/api/analytics/export?${params}`, `analytics_${dateRange.from}_${dateRange.to}.${format}`);
     } catch {
       setExportError(t('common.exportFailed', 'Export failed. Please try again.'));
@@ -227,6 +260,19 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
                 />
               </div>
             )}
+            {sliceChips.map((c) => (
+              <button
+                key={c.keys.join()}
+                type="button"
+                className="btn an-slice-chip"
+                data-active
+                onClick={() => setSlice((s) => Object.fromEntries(Object.entries(s).filter(([k]) => !c.keys.includes(k as SliceKey))))}
+                aria-label={t('analytics.slice.remove', { defaultValue: 'Remove filter {{v}}', v: c.label })}
+              >
+                {c.label}
+                <X size={12} />
+              </button>
+            ))}
             {hasFilters && (
               <button type="button" className="btn btn-ghost" onClick={clearFilters}>
                 <X size={14} />

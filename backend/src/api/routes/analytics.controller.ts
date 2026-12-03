@@ -599,6 +599,7 @@ export class AnalyticsController {
         allowedAgents,
         slaThresholds: thresholds,
         facets,
+        ...drilldownExtras(q),
       });
     });
   }
@@ -632,6 +633,7 @@ export class AnalyticsController {
         allowedQueues,
         allowedAgents,
         slaThresholds: thresholds,
+        ...drilldownExtras(q),
       });
       const calls = get(result, 'calls', []) as Row[];
       const total = Number(get(result, 'total', calls.length)) || calls.length;
@@ -783,6 +785,26 @@ export class AnalyticsController {
       return { ok: true };
     });
   }
+}
+
+/** The drilldown's report slices: number, did, hour, dow (0 = Monday), tod_from / tod_to. */
+function drilldownExtras(q: QueryParams): Partial<analyticsModule.DrilldownOptions> {
+  const int = (k: string, max: number) => {
+    const s = qStr(q, k, null);
+    if (s === null || s === '') return null;
+    const n = Number(s);
+    if (!Number.isInteger(n) || n < 0 || n > max) throw new HttpError(400, `${k} must be 0 to ${max}`);
+    return n;
+  };
+  const tod = (k: string) => {
+    const s = qStr(q, k, null);
+    if (s && !/^\d{1,2}:\d{2}$/.test(s)) throw new HttpError(400, `${k} must be HH:MM`);
+    return s;
+  };
+  return {
+    numberFilter: qStr(q, 'number', null), didFilter: qStr(q, 'did', null),
+    hourFilter: int('hour', 23), dowFilter: int('dow', 6), todFrom: tod('tod_from'), todTo: tod('tod_to'),
+  };
 }
 
 /** The signed-in user's own extension, or a 400 when the account has none. */

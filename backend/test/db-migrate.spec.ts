@@ -57,6 +57,7 @@ describe('schema.sql', () => {
         'group_queues', 'call_notifications', 'call_vad', 'call_supervision', 'device_tokens', 'sip_push_bindings',
         'pause_reasons', 'agent_activity', 'extension_registration', 'queue_login', 'extension_dnd', 'analytics_sla_settings', 'analytics_fcr_settings', 'analytics_hourly',
         'analytics_daily', 'analytics_agent_daily', 'api_keys', 'webhook_deliveries', 'contacts', 'audit_log', 'call_leg_qos',
+        'report_schedules', 'report_runs',
       ]),
     );
     expect(tables).toHaveLength(new Set(tables).size);

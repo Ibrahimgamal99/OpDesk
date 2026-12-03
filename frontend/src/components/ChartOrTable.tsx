@@ -78,7 +78,7 @@ export function seriesColumns<T>(
       cell: category.cell ?? ((r) => String((r as Record<string, unknown>)[category.key] ?? '')),
     },
     ...series.map<Column<T>>((s) => ({
-      key: s.key, header: s.header, align: 'end', className: 'u-mono',
+      key: s.key, header: s.header, align: 'end',
       cell: (r) => {
         const v = s.value(r);
         if (v === null || v === undefined || Number.isNaN(v)) return '—';

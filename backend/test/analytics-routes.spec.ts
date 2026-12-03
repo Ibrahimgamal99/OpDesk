@@ -177,6 +177,7 @@ describe('drilldown', () => {
       queueExt: null, agentExt: null, direction: 'in', dispositionFilter: 'NO ANSWER', appFilter: null,
       page: 1, pageSize: 200, allowedQueues: ['800'], allowedAgents: ['201', '202'],
       slaThresholds: { '800': 20 }, facets: true,
+      numberFilter: null, didFilter: null, hourFilter: null, dowFilter: null, todFrom: null, todTo: null,
     });
   });
 
