@@ -19,6 +19,7 @@ jest.mock('../src/db/db-manager', () => ({
   pruneStaleDeviceTokens: jest.fn(async () => 0),
   pruneWebhookDeliveries: jest.fn(async () => 0),
   getDidNames: jest.fn(async () => ({ '0225550100': 'Sales line' })),
+  getExtensionNamesFromDb: jest.fn(async () => ({ '202': 'Omar Hassan', '201': '201' })),
 }));
 jest.mock('../src/services/call-log', () => ({
   callLog: jest.fn(),
@@ -370,7 +371,7 @@ describe('agent performance', () => {
     const [b, a, c] = rows;
     expect(a).toMatchObject({ agent_name: 'Mona', sla_contribution_pct: 50.0, daily_trend: [0, 0, 0, 0, 0, 0, 2] });
     expect(b).toMatchObject({
-      agent_name: '202', inbound_calls: 3, outbound_calls: 1, sla_contribution_pct: 0.0,
+      agent_name: 'Omar Hassan', inbound_calls: 3, outbound_calls: 1, sla_contribution_pct: 0.0,
       daily_trend: [1, 0, 0, 0, 1, 1, 0], answer_rate: 100.0, talk_secs: 120, missed_calls: 1,
     });
     expect(c).toMatchObject({ aht_secs: null, sla_contribution_pct: null, daily_trend: [0, 0, 0, 0, 0, 0, 0] });
@@ -423,6 +424,7 @@ describe('volume series', () => {
       call({ did: '0225550100', status: 'MISSED', disposition: 'NO ANSWER', talk: 0 }),
       call({ did: '0225550199' }),
       call({ call_type: 'OUT', did: null }),
+      call({ did: null }), // an inbound call with no DID: left out, never a "None" row
       call({}),
     ]);
     const { by_did } = await A.computeVolumeSeries('2026-10-01', '2026-10-07');
@@ -710,6 +712,20 @@ describe('one agent\'s calls', () => {
     expect(out.calls[0].calldate).toBe('2026-10-19T10:04:00');
   });
 
+  test('an inbound call the agent did not talk on is Missed, whatever it ended as (as Agent Performance counts)', async () => {
+    const row = (over: Record<string, unknown>) => ({ calldate: dt('2026-10-19 10:00:00'), src: '0100', dst: '1012', duration: 20, talk: 0, extension: '1012', call_type: 'IN', app: 'direct', linkedid: String(Math.random()), ...over });
+    mocked(callLog).mockResolvedValue([
+      row({ status: 'UNANSWERED' }),
+      row({ status: 'BUSY' }),
+      row({ status: 'ANSWERED', talk: 30 }),
+    ]);
+    const out = await A.computeAgentCalls('1012', '2026-10-01', '2026-10-21');
+    const inb = (out.directions as A.AgentDirectionSummary[]).find((d) => d.direction === 'IN');
+    expect(inb).toMatchObject({ calls: 3, answered: 1, missed: 2, not_connected: 0 });
+    // Each row keeps its exact outcome.
+    expect(out.status_counts).toEqual({ UNANSWERED: 1, BUSY: 1, ANSWERED: 1 });
+  });
+
   test('direction and status filter the list, never the summary', async () => {
     settings();
     mocked(callLog).mockResolvedValueOnce([
@@ -804,7 +820,7 @@ describe('adherence sessions', () => {
     const other = r.agents.find((a: { agent: string }) => a.agent === '202');
     // Still open in the database, but the day rolled over since: the shift boundary ended
     // that day's session, so it reads as logged out at the end of the window.
-    expect(other).toMatchObject({ logged_in: false, logout: '2026-10-05T23:59:59', name: '', sessions: 1 });
+    expect(other).toMatchObject({ logged_in: false, logout: '2026-10-05T23:59:59', name: 'Omar Hassan', sessions: 1 });
     expect(r.reasons).toHaveLength(2);
     expect(mocked(pool.query).mock.calls.find((c) => String(c[0]).includes('agent_activity'))![1]).toEqual([
       '2026-10-05 23:59:59', '2026-10-05 00:00:00', '201', '202',

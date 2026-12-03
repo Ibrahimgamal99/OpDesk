@@ -321,3 +321,21 @@ describe('call-log read: split materialization off, time-capped', () => {
     await expect(getCallLogFromDb({ dateFrom: '2026-01-01' })).rejects.toBeInstanceOf(ReportQueryTimeoutError);
   });
 });
+
+describe('supervisor scope: their queues too', () => {
+  it('a call that entered an allowed queue is in scope even when no agent took it', async () => {
+    await getCallLogFromDb({ dateFrom: '2026-12-01', allowedExtensions: ['201'], allowedQueues: ['800'] });
+    const [sql, params] = q.mock.calls.at(-1)!;
+    expect(String(sql)).toContain("dst IN (?) AND (lastapp = 'Queue' OR dcontext = 'ext-queues')");
+    expect(params).toContain('800');
+  });
+  it('queues alone still scope (a supervisor whose groups have queues but no agents)', async () => {
+    const rows = await getCallLogFromDb({ dateFrom: '2026-12-01', allowedExtensions: [], allowedQueues: ['801'] });
+    expect(Array.isArray(rows)).toBe(true);
+    expect(String(q.mock.calls.at(-1)![0])).toContain('dst IN (?)');
+  });
+  it('an agent (no queues) keeps the extension scope only', async () => {
+    await getCallLogFromDb({ dateFrom: '2026-12-01', allowedExtensions: ['201'], allowedQueues: [] });
+    expect(String(q.mock.calls.at(-1)![0])).not.toContain('dst IN (?)');
+  });
+});

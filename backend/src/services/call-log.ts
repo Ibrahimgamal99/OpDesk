@@ -708,6 +708,8 @@ export interface CallLogOptions {
   dateFrom?: string | null;
   dateTo?: string | null;
   allowedExtensions?: SqlValue[] | null;
+  /** Queues whose calls are in scope too (a supervisor's), answered or not. */
+  allowedQueues?: SqlValue[] | null;
   search?: string | null;
   /** Leave out supervisors' ChanSpy calls (an agent's own history never shows them). */
   excludeSupervision?: boolean;
@@ -891,6 +893,7 @@ export async function callLog(opts: CallLogOptions = {}): Promise<Row[]> {
     dateFrom: opts.dateFrom ?? null,
     dateTo: opts.dateTo ?? null,
     allowedExtensions: opts.allowedExtensions ?? null,
+    allowedQueues: opts.allowedQueues ?? null,
     search: opts.search ?? null,
     excludeSupervision: opts.excludeSupervision ?? false,
     order: opts.order ?? null,
@@ -975,6 +978,7 @@ export async function callLogPage(
     dateFrom: opts.dateFrom ?? null,
     dateTo: opts.dateTo ?? null,
     allowedExtensions: opts.allowedExtensions ?? null,
+    allowedQueues: opts.allowedQueues ?? null,
     search: opts.search ?? null,
     excludeSupervision: opts.excludeSupervision ?? false,
   };
