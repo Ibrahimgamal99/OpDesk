@@ -11,7 +11,9 @@ import type { Request } from 'express';
 import { liveExtensions, liveQueues } from '../../core/event-bridge';
 import { setRedactedAuditDetail } from '../../core/audit';
 import { getLogger } from '../../core/logger';
-import { isoformat } from '../../core/py';
+import { dateIso, isoformat } from '../../core/py';
+import { historyExtensions } from '../../core/scope';
+import { computeExtensionReport } from '../../services/analytics';
 import { runtime } from '../../core/runtime';
 import * as dbm from '../../db/db-manager';
 import { broadcastStateNow } from '../../core/event-bridge';
@@ -56,6 +58,9 @@ function requireMonitor(): AMIExtensionsMonitor {
 
 const notDefault = (q: string | null | undefined) => (q || '').trim().toLowerCase() !== 'default';
 
+const TODAY_STATS_TTL_MS = 30_000;
+const todayStatsCache = new Map<string, { at: number; data: unknown }>();
+
 @Controller()
 export class LiveController {
   /** R53: monitored extensions with their AMI status code and raw call entry. */
@@ -80,6 +85,28 @@ export class LiveController {
       });
     }
     return { extensions };
+  }
+
+  /**
+   * Today's figures per extension, for the live Extensions page: calls, inbound answered /
+   * missed, outbound, internal and talk time since midnight. Only the extensions whose history
+   * the caller may read (an agent: their own; a supervisor: their agents; admin: all), so a
+   * card never shows figures Call History would hide. Cached 30 s per scope: every open
+   * Extensions page polls it.
+   */
+  @Get('/api/extensions/today-stats')
+  @Auth({ scope: 'calls:read' })
+  async getExtensionsTodayStats(@Req() req: Request) {
+    const scope = historyExtensions(principal(req));
+    const today = dateIso(new Date());
+    const key = `${today}|${scope === null ? '*' : [...scope].sort().join(',')}`;
+    const hit = todayStatsCache.get(key);
+    if (hit && Date.now() - hit.at < TODAY_STATS_TTL_MS) return hit.data;
+    const rows = await computeExtensionReport(today, today, scope);
+    const data = { date: today, stats: Object.fromEntries(rows.map((r) => [r.extension, r])) };
+    if (todayStatsCache.size > 50) todayStatsCache.clear();
+    todayStatsCache.set(key, { at: Date.now(), data });
+    return data;
   }
 
   /** R54: active calls (resynced from AMI on every request), keyed by extension. */

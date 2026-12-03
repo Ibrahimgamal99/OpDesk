@@ -213,7 +213,9 @@
 .ext-rows-head,
 .ext-row {
   display: grid;
-  grid-template-columns: minmax(170px, 1.2fr) minmax(190px, 1fr) minmax(140px, 1fr) minmax(150px, 1.1fr) auto;
+  /* The actions column has a fixed width: as `auto` each row sized it to its own buttons, so a
+     row with a supervise button shifted its other columns out of line. */
+  grid-template-columns: minmax(170px, 1.2fr) minmax(190px, 1fr) minmax(140px, 1fr) minmax(150px, 1.1fr) minmax(150px, 1fr) 6.5rem;
   gap: var(--space-3h);
   align-items: center;
 }
@@ -272,7 +274,8 @@
   .ext-row-actions { grid-column: 2; grid-row: 1; }
   .ext-row-status,
   .ext-row > .ext-chips,
-  .ext-row-call { grid-column: 1 / -1; }
+  .ext-row-call,
+  .ext-row-today { grid-column: 1 / -1; }
   .ext-row-call:empty { display: none; }
 }
 
@@ -430,3 +433,20 @@
   font-size: var(--text-xs);
   color: var(--text-secondary);
 }
+
+/* Today's figures on an extension card / row: one quiet line, a button to today's calls. */
+.ext-today {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2);
+  margin-block-start: var(--space-2); padding: var(--space-1h) var(--space-2);
+  inline-size: 100%; text-align: start;
+  background: var(--bg-tertiary); border: 1px solid transparent; border-radius: var(--radius-sm);
+  font: inherit; font-size: var(--text-xs); color: var(--text-secondary); cursor: pointer;
+}
+.ext-today:hover { border-color: var(--border-accent); color: var(--text-primary); }
+.ext-today:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+.ext-today b { color: var(--text-primary); font-weight: var(--weight-semibold); }
+.ext-today .is-missed b { color: var(--accent-danger); }
+.ext-today-label { font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.ext-today.is-compact { margin: 0; background: none; padding: 0; }
+.ext-row-today { min-width: 0; }
+

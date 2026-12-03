@@ -84,7 +84,7 @@ export function StatusMixCard({ dateRange, description }: { dateRange: DateRange
   const { t } = useTranslation();
   const openCalls = useOpenCalls();
   const { data, loading, error } = useCallMix(dateRange);
-  const rows = (data?.statuses ?? []).map((s) => ({ ...s, label: callStatusLabel(t, s.status), color: callStatusColor(s.status) }));
+  const rows = (Array.isArray(data?.statuses) ? data.statuses : []).map((s) => ({ ...s, label: callStatusLabel(t, s.status), color: callStatusColor(s.status) }));
   const grand = rows.reduce((n, r) => n + r.total, 0);
   const label = t('analytics.overview.statusMix', 'Call results');
   return (
@@ -167,12 +167,12 @@ export function WhoEndedCard({ dateRange, description }: { dateRange: DateRange;
     <Card icon={PhoneOff} description={description}
           title={<Title label={t('analytics.overview.whoEnded', 'Who ended the call')} tipKey="analytics.tip.overview.whoEnded"
                         tip="Answered customer calls by who hung up: the agent, the customer, or the system (a transfer, a timeout). Not recorded when the call's hang-up records do not say." />}>
-      {loading && !data ? null : error || !data ? (
+      {loading && !data ? null : error || !data?.ended_by ? (
         <p className="u-text-sm u-fg-muted">{t('analytics.empty', 'No data for this period')}</p>
       ) : (
         <div className="u-col u-gap-4">
-          {row('inbound', data.ended_by.inbound)}
-          {row('outbound', data.ended_by.outbound)}
+          {row('inbound', data.ended_by.inbound ?? { agent: 0, customer: 0, system: 0, unknown: 0 })}
+          {row('outbound', data.ended_by.outbound ?? { agent: 0, customer: 0, system: 0, unknown: 0 })}
         </div>
       )}
     </Card>

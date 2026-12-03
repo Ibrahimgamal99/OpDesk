@@ -159,13 +159,18 @@ export function settingInt(field: string, value: unknown, range: readonly [numbe
 // ---------------------------------------------------------------------------
 
 /** The reports GET /api/analytics/export/{report} serves, each the JSON route of that name. */
-export const EXPORT_REPORTS = ['overview', 'queues', 'agents', 'heatmap', 'trend'] as const;
+export const EXPORT_REPORTS = ['overview', 'queues', 'agents', 'heatmap', 'trend', 'extensions'] as const;
 export type ExportReport = (typeof EXPORT_REPORTS)[number];
 
 const SHEET_TITLES: Record<ExportReport, string> = {
   overview: 'Overview', queues: 'Queue Performance', agents: 'Agent Performance', heatmap: 'Heatmap', trend: 'Trend',
+  extensions: 'Extensions',
 };
 
+const EXTENSION_COLUMNS = [
+  'extension', 'name', 'total_calls', 'inbound_calls', 'inbound_answered', 'missed_calls',
+  'outbound_calls', 'outbound_answered', 'internal_calls', 'talk_secs', 'aht_secs',
+];
 const QUEUE_COLUMNS = [
   'queue_extension', 'queue_name', 'total_calls', 'answered_calls', 'abandoned_calls',
   'sla_pct', 'aht_secs', 'avg_wait_secs', 'peak_hour', 'answer_rate', 'talk_secs', 'missed_calls',
@@ -242,6 +247,8 @@ export function reportTable(report: ExportReport, data: Row, dateTo: string | nu
       }
       return rows;
     }
+    case 'extensions':
+      return [EXTENSION_COLUMNS, ...((data.extensions ?? []) as Row[]).map((x) => EXTENSION_COLUMNS.map((c) => x[c] ?? null))];
     case 'trend':
       return [TREND_COLUMNS, ...((data.trend ?? []) as Row[]).map((d) => TREND_COLUMNS.map((c) => d[c] ?? null))];
   }
@@ -275,6 +282,19 @@ export class AnalyticsController {
       // The threshold the short-abandon rate was counted against, for its explanation.
       short_abandon_secs: get(fcrCfg, 'short_abandon_secs', analyticsModule.FCR_DEFAULTS.short_abandon_secs),
     };
+  }
+
+  private async extensions(req: Request): Promise<Row> {
+    const [dateFrom, dateTo] = dateRange(req);
+    const [, allowedAgents] = analyticsScope(principal(req));
+    return { extensions: await analyticsModule.computeExtensionReport(dateFrom, dateTo, allowedAgents) };
+  }
+
+  /** Every PBX extension in scope with its calls over the period (Analytics -> Extensions). */
+  @Get('/api/analytics/extensions')
+  @Auth({ scope: 'analytics:read' })
+  async analyticsExtensions(@Req() req: Request) {
+    return guarded('analytics extensions', () => this.extensions(req));
   }
 
   private async agents(req: Request): Promise<Row> {

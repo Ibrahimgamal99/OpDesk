@@ -7,7 +7,7 @@ import { downloadWithAuth } from '../lib/download';
 import { messageOf } from '../lib/api';
 
 /** The reports `GET /api/analytics/export/{report}` can write, one per thing a tab shows. */
-export type AnalyticsReport = 'overview' | 'queues' | 'agents' | 'heatmap' | 'trend';
+export type AnalyticsReport = 'overview' | 'queues' | 'agents' | 'heatmap' | 'trend' | 'extensions';
 
 interface Props {
   report: AnalyticsReport;
