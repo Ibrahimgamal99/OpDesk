@@ -337,7 +337,8 @@
     "recordingForbidden": "غير مسموح لك بتشغيل هذا التسجيل",
     "exportCsv": "تنزيل CSV",
     "exportCsvHint": "تنزيل هذه المكالمات كملف CSV (حتى 50,000 صف)",
-    "exportFailed": "تعذّر تنزيل ملف CSV."
+    "exportFailed": "تعذّر تنزيل ملف CSV.",
+    "speed": "سرعة التشغيل: {{rate}}×"
   },
   "recordings": {
     "loading": "جارٍ تحميل التسجيلات…",

@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import {
   Modal, Dropdown, SearchInput, Alert, Pagination, Page, Toolbar, Table, EmptyState,
-  Badge, Loading, type Column, type DropdownOption,
+  Badge, Loading, PlaybackSpeed, type Column, type DropdownOption,
 } from './ui';
 import type { CallLogRecord, QoSData, CallJourneyEvent } from '../types';
 import { fetchWithAuth, getUser, RecordingFetchError } from '../auth';
@@ -427,6 +427,7 @@ export function AudioPlayer({ recordingPath, recordingFile, onVadClick }: AudioP
           <span className="cl-audio-time u-mono">
             {fmtTimer(currentTime)} / {fmtTimer(duration)}
           </span>
+          <PlaybackSpeed audioRef={audioRef} label={rate => t('callLog.speed', { defaultValue: 'Playback speed: {{rate}}×', rate })} />
         </div>
       )}
     </div>

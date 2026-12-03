@@ -343,7 +343,8 @@
     "recordingForbidden": "You are not allowed to play this recording",
     "exportCsv": "Download CSV",
     "exportCsvHint": "Download these calls as a CSV file (up to 50,000 rows)",
-    "exportFailed": "Could not download the CSV file."
+    "exportFailed": "Could not download the CSV file.",
+    "speed": "Playback speed: {{rate}}×"
   },
   "recordings": {
     "loading": "Loading recordings…",
