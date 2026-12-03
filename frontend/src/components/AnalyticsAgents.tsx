@@ -15,7 +15,7 @@ import { AnalyticsExportButton } from './AnalyticsExport';
 import { AgentCallsModal } from './AgentCallsModal';
 
 type SortKey = 'rank' | 'agent_name' | 'total_calls' | 'answered_calls' | 'inbound_calls' | 'outbound_calls'
-  | 'internal_calls' | 'aht_secs' | 'sla_contribution_pct';
+  | 'internal_calls' | 'missed_calls' | 'aht_secs' | 'sla_contribution_pct';
 type SortDir = 'asc' | 'desc';
 
 function sortRows(rows: AgentKPIRow[], key: SortKey, dir: SortDir): AgentKPIRow[] {
@@ -132,6 +132,8 @@ export function AnalyticsAgents({ dateRange }: Props) {
       tip: { text: 'Calls this agent placed.' } },
     { key: 'internal_calls',       label: t('direction.internal', 'Internal'), tipKey: 'analytics.tip.agents.internal',
       tip: { text: 'Calls between extensions. Shown for the time they take, but not customer work: they are not in the total and do not count towards the rank.' } },
+    { key: 'missed_calls',         label: t('analytics.agents.missed', 'Missed'), tipKey: 'analytics.tip.agents.missed',
+      tip: { text: 'Inbound calls that rang this agent and were not answered. A ring while they were already on another call, or one shorter than the Short-abandon setting, is still listed here but left out of the answer rate.' } },
     { key: 'aht_secs',             label: t('metrics.aht'),      tipKey: 'metrics.tip.aht' },
     { key: 'sla_contribution_pct', label: t('analytics.agents.slaContrib'), tipKey: 'analytics.tip.agents.slaContribution',
       tip: { text: 'How often this agent picked up queue calls in time. Blank if they take no queue calls.', formula: 'answered in time ÷ queue calls answered' } },
@@ -244,6 +246,17 @@ export function AnalyticsAgents({ dateRange }: Props) {
                     <td className="num u-fg-accent">{(a.inbound_calls ?? 0).toLocaleString()}</td>
                     <td className="num u-fg-warning">{(a.outbound_calls ?? 0).toLocaleString()}</td>
                     <td className="num muted">{(a.internal_calls ?? 0).toLocaleString()}</td>
+                    <td className="num">
+                      {(a.missed_calls ?? 0).toLocaleString()}
+                      {((a.missed_while_busy ?? 0) > 0 || (a.missed_short ?? 0) > 0) && (
+                        <div className="cl-secondary" title={t('analytics.agents.missedNotRatedTip', 'Left out of the answer rate')}>
+                          {[
+                            (a.missed_while_busy ?? 0) > 0 ? t('analytics.agents.missedBusy', { defaultValue: '{{n}} on another call', n: a.missed_while_busy }) : null,
+                            (a.missed_short ?? 0) > 0 ? t('analytics.agents.missedShort', { defaultValue: '{{n}} short ring', n: a.missed_short }) : null,
+                          ].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                    </td>
                     <td className="num">{fmtSecs(a.aht_secs)}</td>
                     <td>
                       {a.sla_contribution_pct !== null ? (

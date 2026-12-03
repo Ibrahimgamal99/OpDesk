@@ -1380,6 +1380,31 @@ export async function computeAgentPerformance(
   const inScope = allowedAgents === null ? null : new Set(allowedAgents.map(String));
 
   const allRows = await periodCallLogRows(df, dt, null, allowedAgents);
+  // A ring shorter than this is the caller giving up at once: still a missed call, never held
+  // against the agent's rates (the same Short-abandon setting the queue figures use).
+  const shortRingSecs = intOr0(dget(await getFcrSettings(), 'short_abandon_secs', 5));
+
+  // Each agent's answered calls as [start, end] ms, to tell a miss that rang while the agent
+  // was already talking (call waiting on a direct call) from one they could have taken.
+  const talking = new Map<string, Array<[number, number, string]>>();
+  for (const r of allRows) {
+    const ext = sgetOr(r, 'extension');
+    if (!ext || !rowAnswered(r) || !(r.calldate instanceof Date)) continue;
+    // Talking from the answer (the ring before it is not talking) to the hang-up.
+    const dur = intOr0(dget(r, 'duration', null));
+    const talk = intOr0(dget(r, 'talk', null));
+    const endMs = r.calldate.getTime() + dur * 1000;
+    const startMs = endMs - Math.min(talk, dur) * 1000;
+    const list = talking.get(ext) ?? [];
+    list.push([startMs, endMs, sgetOr(r, 'linkedid')]);
+    talking.set(ext, list);
+  }
+  const busyAt = (ext: string, r: Row): boolean => {
+    if (!(r.calldate instanceof Date)) return false;
+    const t = r.calldate.getTime();
+    const lid = sgetOr(r, 'linkedid');
+    return (talking.get(ext) ?? []).some(([a, b, l]) => l !== lid && a <= t && t < b);
+  };
 
   const byAgentTotal = new Map<string, number>(); // customer calls handled (inbound + outbound)
   const byAgentAnswered = new Map<string, number>();
@@ -1391,6 +1416,8 @@ export async function computeAgentPerformance(
   const byAgentInternal = new Map<string, number>(); // extension to extension: counted, not ranked
   const dailyTrend = new Map<string, Map<string, number>>(); // agent -> day -> answered
   const byAgentMissed = new Map<string, number>(); // calls that rang the agent, unanswered
+  const byAgentMissedBusy = new Map<string, number>(); // ...while the agent was on another call
+  const byAgentMissedShort = new Map<string, number>(); // ...for under the Short-abandon setting
   const byAgentPeople = new Map<string, PersonCall[]>(); // for answer_rate
   const seen: string[] = []; // first-seen order of every listed agent
 
@@ -1413,8 +1440,20 @@ export async function computeAgentPerformance(
     inc(byAgentTotal, ext);
     if (callType === 'IN') inc(byAgentInbound, ext);
     else inc(byAgentOutbound, ext);
-    if (!answered && callType === 'IN') inc(byAgentMissed, ext);
-    pushTo(byAgentPeople, ext, { answered, counterparty: counterpartyKey(r) });
+    // A miss that rang while the agent was already talking, or only for a moment, stays a
+    // missed call but is left out of the answer rate: nobody could have taken it.
+    let rated = true;
+    if (!answered && callType === 'IN') {
+      inc(byAgentMissed, ext);
+      if (busyAt(ext, r)) {
+        inc(byAgentMissedBusy, ext);
+        rated = false;
+      } else if (duration < shortRingSecs) {
+        inc(byAgentMissedShort, ext);
+        rated = false;
+      }
+    }
+    if (rated) pushTo(byAgentPeople, ext, { answered, counterparty: counterpartyKey(r) });
 
     if (answered) {
       inc(byAgentAnswered, ext);
@@ -1436,9 +1475,22 @@ export async function computeAgentPerformance(
     }
   }
 
-  // 7-day daily trend: the last 7 days of the selected period
+  // 7-day daily trend: the 7 days ending on the period's last day. A period shorter than that
+  // ("Today") drew six zeros: the days before it are read too, answered calls only.
   const trendDays: string[] = [];
   for (let i = 6; i >= 0; i--) trendDays.push(addDaysYmd(dt, -i));
+  if (trendDays[0] < df) {
+    const before = await periodCallLogRows(trendDays[0], addDaysYmd(df, -1), null, allowedAgents);
+    for (const r of before) {
+      const ext = sgetOr(r, 'extension');
+      if (!ext || (inScope && !inScope.has(ext)) || !rowAnswered(r) || !truthy(r.calldate)) continue;
+      const callType = dget<unknown>(r, 'call_type', '');
+      if (callType !== 'IN' && callType !== 'OUT') continue;
+      let days = dailyTrend.get(ext);
+      if (!days) dailyTrend.set(ext, (days = new Map()));
+      inc(days, dateIso(r.calldate as Date));
+    }
+  }
 
   const g = (m: Map<string, number>, k: string) => m.get(k) ?? 0;
   const result: Row[] = [];
@@ -1469,12 +1521,18 @@ export async function computeAgentPerformance(
       answer_rate: peopleRates(byAgentPeople.get(aExt) ?? []).answer_rate,
       talk_secs: totalBillsec,
       missed_calls: g(byAgentMissed, aExt),
+      // Misses kept out of answer_rate: rang while on another call / for under the
+      // Short-abandon setting. inbound_rated is the inbound calls the rate is counted over.
+      missed_while_busy: g(byAgentMissedBusy, aExt),
+      missed_short: g(byAgentMissedShort, aExt),
+      inbound_rated: g(byAgentInbound, aExt) - g(byAgentMissedBusy, aExt) - g(byAgentMissedShort, aExt),
     });
   }
 
   result.sort((a, b) => b.answered_calls - a.answered_calls);
+  // Agents with the same answered count share a rank (1, 2, 2, 4).
   result.forEach((row, i) => {
-    row.rank = i + 1;
+    row.rank = i > 0 && row.answered_calls === result[i - 1].answered_calls ? result[i - 1].rank : i + 1;
   });
   return result;
 }

@@ -1220,7 +1220,11 @@
       "trend7d": "7d trend",
       "agents": "agents",
       "compareTitle": "Compare agents",
-      "compareBy": "Compare by"
+      "compareBy": "Compare by",
+      "missed": "Missed",
+      "missedNotRatedTip": "Left out of the answer rate",
+      "missedBusy": "{{n}} on another call",
+      "missedShort": "{{n}} short ring"
     },
     "drilldown": {
       "title": "Drilldown explorer",
@@ -1300,6 +1304,9 @@
         "slaContribution": {
           "text": "How often this agent picked up queue calls in time. Blank if they take no queue calls.",
           "formula": "answered in time ÷ queue calls answered"
+        },
+        "missed": {
+          "text": "Inbound calls that rang this agent and were not answered. A ring while they were already on another call, or one shorter than the Short-abandon setting, is still listed here but left out of the answer rate."
         }
       },
       "kpi": {

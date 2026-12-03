@@ -375,6 +375,25 @@ describe('agent performance', () => {
     expect(c).toMatchObject({ aht_secs: null, sla_contribution_pct: null, daily_trend: [0, 0, 0, 0, 0, 0, 0] });
   });
 
+  test('a miss while already talking, or a short ring, is kept out of the answer rate; ties share a rank', async () => {
+    settings({}, { window_days: 7, short_abandon_secs: 5, callback_window_hours: 24 });
+    mocked(callLog).mockResolvedValue([
+      // 201 talks 10:00:20-10:01:00 (60 s, 40 s talk).
+      call({ linkedid: 'A' }),
+      // Rings 201 at 10:00:30, while that call is up: busy.
+      call({ linkedid: 'B', src: '01022222222', calldate: dt('2026-10-05 10:00:30'), status: 'MISSED', disposition: 'NO ANSWER', talk: 0, duration: 20 }),
+      // A 3 s ring at 11:00: short.
+      call({ linkedid: 'C', src: '01033333333', calldate: dt('2026-10-05 11:00:00'), status: 'MISSED', disposition: 'NO ANSWER', talk: 0, duration: 3 }),
+      // A real miss at 12:00.
+      call({ linkedid: 'D', src: '01044444444', calldate: dt('2026-10-05 12:00:00'), status: 'MISSED', disposition: 'NO ANSWER', talk: 0, duration: 30 }),
+      call({ extension: '202', linkedid: 'E', src: '01055555555' }),
+    ]);
+    const rows = await A.computeAgentPerformance('2026-10-01', '2026-10-07', { allowedAgents: null });
+    const a = rows.find((r) => r.agent_extension === '201')!;
+    expect(a).toMatchObject({ missed_calls: 3, missed_while_busy: 1, missed_short: 1, inbound_rated: 2, answer_rate: 50.0 });
+    expect(rows.map((r) => [r.agent_extension, r.rank])).toEqual([['201', 1], ['202', 1]]);
+  });
+
   test('unscoped, every credited extension is listed', async () => {
     settings();
     mocked(callLog).mockResolvedValue([call({}), call({ extension: '301' })]);

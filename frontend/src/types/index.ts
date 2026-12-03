@@ -505,6 +505,12 @@ export interface AgentKPIRow {
   aht_secs: number | null;
   sla_contribution_pct: number | null;
   daily_trend: number[];
+  /** Inbound calls that rang this agent and were not answered. */
+  missed_calls?: number;
+  /** Misses left out of the answer rate: rang while the agent was on another call, or for
+   *  under the Short-abandon setting. Still missed calls. */
+  missed_while_busy?: number;
+  missed_short?: number;
 }
 
 /** GET /api/analytics/agent-calls: one agent's calls by direction, and the list behind them. */
