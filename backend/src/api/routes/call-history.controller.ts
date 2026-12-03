@@ -40,6 +40,7 @@ import { HttpError } from '../http-error';
 import { FileResponse, RawResponse, spreadsheetSafe } from '../respond';
 import { Auth, Delete, Get, Patch, Post, principal } from '../routing';
 import { parseBody, pInt, pStr, qBool, qInt, qList, qStr, QueryParams, REQUIRED, v } from '../validation';
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 
 const log = getLogger('api.routes.call_history');
@@ -531,20 +532,97 @@ export class CallHistoryController {
     // Express 5 hands a named wildcard over as its decoded segments.
     const raw: unknown = req.params.file_path;
     const filePath = Array.isArray(raw) ? raw.join('/') : pStr(raw);
-    const resolved = await resolveRecordingRequest(filePath);
-    if (resolved.status === 403) throw new HttpError(403, 'Access denied');
-    if (resolved.status === 404 || !resolved.path) throw new HttpError(404, 'Recording not found');
-    const p = principal(req);
-    // Authorize on the RESOLVED name, so a rewritten basename is the one checked. Admins
-    // and API keys skip the lookup.
-    if (historyExtensions(p) !== null) {
-      const legs = await dbm.getCallLegs({ recordingfile: pyBasename(resolved.path) });
-      await assertCallVisible(p, legs);
-      assertNotHiddenSupervision(p, legs);
-    }
-    return new FileResponse(resolved.path, {
-      contentType: recordingContentType(resolved.path),
-      filename: pyBasename(resolved.path),
-    });
+    return recordingFile(await authorizedRecordingPath(req, filePath));
+  }
+
+  /**
+   * A short-lived link that plays one recording without a header, for `<audio src>`.
+   *
+   * Fetching the file with the Bearer header meant the browser downloaded all of it before a
+   * second played, and could not seek into the part not yet downloaded. The link lets the
+   * browser stream it with Range requests. The same sandbox and per-call scope checks as
+   * /api/recordings/{path} run here, once; the link is signed for that one resolved file and
+   * expires, so it is never a credential for anything else (the access token stays out of URLs).
+   */
+  @Get('/api/recording/stream-link')
+  @Auth({ scope: 'cdr:read' })
+  async recordingStreamLink(@Req() req: Request) {
+    const filePath = (qStr(req.query as QueryParams, 'path', null) || '').trim();
+    if (!filePath) throw new HttpError(400, 'path is required');
+    const resolved = await authorizedRecordingPath(req, filePath);
+    const expires = Math.floor(Date.now() / 1000) + STREAM_LINK_TTL_SECS;
+    return { url: `/api/recording/stream/${signStreamToken(resolved, expires)}`, expires_in: STREAM_LINK_TTL_SECS };
+  }
+
+  /** Serves the file a stream link was signed for; the link is its own credential. */
+  @Get('/api/recording/stream/:token')
+  @Auth('public')
+  async streamRecording(@Req() req: Request) {
+    const signed = verifyStreamToken(pStr(req.params.token));
+    if (signed === null) throw new HttpError(401, 'Invalid or expired recording link');
+    // Re-checked at serve time: the file may have been deleted, or the root moved, since.
+    const resolved = await resolveRecordingRequest(signed);
+    if (resolved.status !== undefined || !resolved.path) throw new HttpError(404, 'Recording not found');
+    return recordingFile(resolved.path);
+  }
+}
+
+function recordingFile(p: string): FileResponse {
+  return new FileResponse(p, { contentType: recordingContentType(p), filename: pyBasename(p) });
+}
+
+/**
+ * The sandbox and scope checks of /api/recordings/{path}: the path resolved inside the
+ * recordings root (a bare basename through the recordings index), then the per-call scope
+ * check on the RESOLVED name, so a rewritten basename is the one checked. Admins and API keys
+ * skip the lookup. Returns the resolved file.
+ */
+async function authorizedRecordingPath(req: Request, filePath: string): Promise<string> {
+  const resolved = await resolveRecordingRequest(filePath);
+  if (resolved.status === 403) throw new HttpError(403, 'Access denied');
+  if (resolved.status === 404 || !resolved.path) throw new HttpError(404, 'Recording not found');
+  const p = principal(req);
+  if (historyExtensions(p) !== null) {
+    const legs = await dbm.getCallLegs({ recordingfile: pyBasename(resolved.path) });
+    await assertCallVisible(p, legs);
+    assertNotHiddenSupervision(p, legs);
+  }
+  return resolved.path;
+}
+
+// ---------------------------------------------------------------------------
+// Stream links: HMAC-signed {file, expiry}, keyed per process
+// ---------------------------------------------------------------------------
+
+/**
+ * Long enough for a long call to be paused and resumed (each seek is a fresh Range request on
+ * the same link); a player whose link has lapsed asks for a new one.
+ */
+export const STREAM_LINK_TTL_SECS = 30 * 60;
+
+// A restart invalidates outstanding links, which players recover from by asking again; in
+// exchange no key is stored anywhere.
+const STREAM_KEY = crypto.randomBytes(32);
+
+export function signStreamToken(file: string, expires: number): string {
+  const payload = Buffer.from(JSON.stringify({ f: file, e: expires }), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', STREAM_KEY).update(payload).digest().toString('base64url');
+  return `${payload}.${sig}`;
+}
+
+/** The file a token was signed for, or null when it is forged, malformed or expired. */
+export function verifyStreamToken(token: string, now = Date.now()): string | null {
+  const dot = token.indexOf('.');
+  if (dot <= 0) return null;
+  const payload = token.slice(0, dot);
+  const given = Buffer.from(token.slice(dot + 1), 'base64url');
+  const expected = crypto.createHmac('sha256', STREAM_KEY).update(payload).digest();
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
+  try {
+    const { f, e } = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { f?: unknown; e?: unknown };
+    if (typeof f !== 'string' || typeof e !== 'number' || e * 1000 < now) return null;
+    return f;
+  } catch {
+    return null;
   }
 }

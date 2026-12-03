@@ -14,7 +14,7 @@ import {
 } from './ui';
 import type { CallLogRecord, QoSData, CallJourneyEvent } from '../types';
 import { fetchWithAuth, getUser, RecordingFetchError } from '../auth';
-import { downloadObjectUrl, useRecordingBlob } from '../hooks/useRecordingBlob';
+import { downloadRecordingUrl, useRecordingLink } from '../hooks/useRecordingLink';
 import { downloadWithAuth } from '../lib/download';
 import { messageOf } from '../lib/api';
 import { PageRange } from './PageRange';
@@ -233,10 +233,11 @@ export interface AudioPlayerProps {
 /**
  * A recording's player: play/pause, download, voice activity, and a seek bar while it plays.
  *
- * The file is fetched on the first play or download, with the Authorization header, and
- * played from a blob URL (useRecordingBlob): the recordings route takes no token in the
- * query string, so the token never lands in a URL, an access log or browser history. A row
- * whose call is outside the viewer's scope (403) shows a lock instead of a player.
+ * On the first play or download the server checks the viewer's scope and hands back a
+ * short-lived signed link for that one file (useRecordingLink), which the browser streams
+ * with Range requests: playback starts at once and can seek anywhere, and the access token
+ * never lands in a URL. A row whose call is outside the viewer's scope (403) shows a lock
+ * instead of a player.
  */
 export function AudioPlayer({ recordingPath, recordingFile, onVadClick }: AudioPlayerProps) {
   const { t } = useTranslation();
@@ -248,7 +249,10 @@ export function AudioPlayer({ recordingPath, recordingFile, onVadClick }: AudioP
   const [failure, setFailure] = useState<'missing' | 'forbidden' | null>(null);
   // True while the recording downloads (first play or download).
   const [fetching, setFetching] = useState(false);
-  const { load } = useRecordingBlob();
+  const { load } = useRecordingLink();
+  // One fresh link per failure: a link that lapsed (or predates a server restart) is renewed
+  // at the same position; a second failure in a row means the file cannot be played.
+  const retriedRef = useRef(false);
 
   if (!recordingPath || failure === 'missing') {
     return (
@@ -267,13 +271,15 @@ export function AudioPlayer({ recordingPath, recordingFile, onVadClick }: AudioP
     );
   }
 
-  /** The blob URL for this recording, attached to the <audio> element on first use. */
-  const ensureSource = async (): Promise<string | null> => {
+  /** The stream link for this recording, attached to the <audio> element on first use. */
+  const ensureSource = async (fresh = false): Promise<string | null> => {
     setFetching(true);
     try {
-      const url = await load(recordingPath);
+      const url = await load(recordingPath, { fresh });
       const el = audioRef.current;
-      if (el && el.src !== url) el.src = url;
+      // The attribute, not el.src: el.src is absolute and the link is relative, so comparing
+      // them would reload (and restart) the audio on every press of play.
+      if (el && el.getAttribute('src') !== url) el.src = url;
       return url;
     } catch (e) {
       setFailure(e instanceof RecordingFetchError && e.status === 403 ? 'forbidden' : 'missing');
@@ -301,7 +307,7 @@ export function AudioPlayer({ recordingPath, recordingFile, onVadClick }: AudioP
   const handleDownload = async (e: React.MouseEvent) => {
     e.stopPropagation();
     const url = await ensureSource();
-    if (url) downloadObjectUrl(url, recordingFile || 'recording');
+    if (url) downloadRecordingUrl(url, recordingFile || 'recording');
   };
 
   const handleTimeUpdate = () => {
@@ -316,13 +322,28 @@ export function AudioPlayer({ recordingPath, recordingFile, onVadClick }: AudioP
       }
       setDuration(d);
       setLoaded(true);
+      retriedRef.current = false;
     }
   };
   const handleEnded = () => setPlaying(false);
   const handlePlay = () => setPlaying(true);
   const handlePause = () => setPlaying(false);
-  // An <audio> with no source yet fires no error; one that fails to decode the blob does.
-  const handleError = () => { if (audioRef.current?.getAttribute('src')) setFailure('missing'); };
+  // An <audio> with no source yet fires no error. One whose link failed gets one fresh link,
+  // picking up where it was; a second failure means the file cannot be played.
+  const handleError = async () => {
+    const el = audioRef.current;
+    if (!el?.getAttribute('src')) return;
+    if (retriedRef.current) {
+      setFailure('missing');
+      return;
+    }
+    retriedRef.current = true;
+    const pos = el.currentTime;
+    const resume = playing;
+    if (!(await ensureSource(true))) return;
+    try { el.currentTime = pos; } catch { /* metadata not loaded yet */ }
+    if (resume) el.play().catch(() => undefined);
+  };
 
   const seekTo = (seconds: number) => {
     if (!audioRef.current || !duration) return;
