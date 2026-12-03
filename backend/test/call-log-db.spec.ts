@@ -282,6 +282,7 @@ describe('recordings list', () => {
     const args = (pool.keysetPage as jest.Mock).mock.calls[0];
     expect(args[0]).toBe('cdr');
     expect(args[3][0]).toContain("recordingfile != ''");
+    expect(args[3][0]).toContain("disposition = 'ANSWERED'");
     expect(args[4]).toEqual(['%199%', '%199%', '%199%', '%199%']);
     expect(args[6]).toEqual(['calldate', 'uniqueid', 'sequence']);
     expect(args.slice(7)).toEqual([10, 'abc', true]);

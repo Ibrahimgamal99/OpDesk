@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileAudio, History, RefreshCw, Trash2 } from 'lucide-react';
 import {
-  Alert, EmptyState, Loading, Page, Pagination, SearchInput, Table, Toolbar, useConfirm, type Column,
+  Alert, Badge, EmptyState, Loading, Page, Pagination, SearchInput, Table, Toolbar, useConfirm, type Column,
 } from './ui';
 import { api, messageOf } from '../lib/api';
 import { fmtBytes, fmtTimer } from '../lib/format';
@@ -118,6 +118,8 @@ export function RecordingsPanel({ dateRange, onDateRangeChange, tabs }: Recordin
     }
   };
 
+  const fileMissing = (r: RecordingRow) => !r.recording_path || r.size_bytes === null;
+
   const columns: Column<RecordingRow>[] = [
     {
       key: 'dateTime', header: t('callLog.table.dateTime'), primary: true,
@@ -138,7 +140,11 @@ export function RecordingsPanel({ dateRange, onDateRangeChange, tabs }: Recordin
     { key: 'size', header: t('recordings.size', 'Size'), cell: row => <span className="u-mono">{fmtBytes(row.size_bytes)}</span> },
     {
       key: 'recording', header: t('callLog.table.recording'),
-      cell: row => <AudioPlayer key={row.recording_path ?? row.uniqueid} recordingPath={row.recording_path} recordingFile={row.recordingfile} />,
+      // A recorded call whose file is gone (retention, a manual delete, a copy kept only on remote
+      // storage): no path, or an indexed path that no longer stats. Said plainly, not a dead player.
+      cell: row => fileMissing(row)
+        ? <Badge tone="neutral">{t('recordings.fileMissing', 'File missing')}</Badge>
+        : <AudioPlayer key={row.recording_path ?? row.uniqueid} recordingPath={row.recording_path} recordingFile={row.recordingfile} />,
     },
     {
       key: 'actions', header: t('common.actions'),
@@ -147,7 +153,7 @@ export function RecordingsPanel({ dateRange, onDateRangeChange, tabs }: Recordin
           type="button"
           className="btn btn-ghost btn-sm btn-icon"
           onClick={() => remove(row)}
-          disabled={deletingId !== null || !row.recording_path}
+          disabled={deletingId !== null || fileMissing(row)}
           aria-busy={deletingId === row.uniqueid}
           title={t('recordings.delete', 'Delete recording')}
           aria-label={t('recordings.delete', 'Delete recording')}

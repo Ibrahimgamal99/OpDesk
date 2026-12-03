@@ -997,7 +997,11 @@ export interface RecordingsQuery {
 }
 
 function recordingsWhere(opts: RecordingsQuery, params: Params): string {
-  const conds = ['recordingfile IS NOT NULL', "recordingfile != ''"];
+  // Answered calls only: the dialplan names the file when the call starts, before anyone
+  // answers. An unanswered or busy call has no audio and its empty file is deleted, but the
+  // CDR keeps the name, so every missed call listed as an unplayable row. A sub-second
+  // answered call (billsec 0) still shows.
+  const conds = ['recordingfile IS NOT NULL', "recordingfile != ''", "disposition = 'ANSWERED'"];
   if (opts.search) {
     const like = '%' + likeEscape(String(opts.search).trim()) + '%';
     conds.push('(src LIKE ? OR dst LIKE ? OR uniqueid LIKE ? OR linkedid LIKE ?)');

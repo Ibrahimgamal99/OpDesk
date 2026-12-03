@@ -356,7 +356,8 @@
     "delete": "Delete recording",
     "deleteTitle": "Delete this recording?",
     "deleteMessage": "The recording of the call from {{from}} to {{to}} on {{when}} is deleted from the server. The call stays in Call History. This cannot be undone.",
-    "deleted": "Recording deleted."
+    "deleted": "Recording deleted.",
+    "fileMissing": "File missing"
   },
   "softphone": {
     "title": "Softphone",
