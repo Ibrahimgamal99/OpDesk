@@ -113,6 +113,18 @@ export async function wrapupMaxSecs(): Promise<number> {
   return clampWrapupMaxSecs(await dbm.getSetting(WRAPUP_MAX_SETTING, String(DEFAULT_WRAPUP_MAX_SECS)));
 }
 
+/** Wrap-up on at all: '0' = off, an agent goes straight back to Ready after every call. */
+export const WRAPUP_ENABLED_SETTING = 'WRAPUP_ENABLED';
+
+/**
+ * Is wrap-up on? WRAPUP_MAX_SECS=0 never meant off (it holds the agent until they finish), so
+ * this is its own switch. On unless set to '0'. Read fresh per call: a Settings change needs
+ * no restart.
+ */
+export async function wrapupEnabled(): Promise<boolean> {
+  return String((await dbm.getSetting(WRAPUP_ENABLED_SETTING, '1')) ?? '1').trim() !== '0';
+}
+
 // Daily shift reset: the day boundary. Status timers restart and idle Available extensions
 // sign off; nobody leaves a queue. "HH:MM"; blank turns it off.
 export const SHIFT_RESET_SETTING = 'SHIFT_RESET_TIME';
@@ -603,7 +615,7 @@ export class AgentStateManager {
       await this.lock.run(() => this.signOff(ext, 'system'));
       return;
     }
-    if (back?.state === WRAP_UP && this.memberPauseReason(ext) === WRAPUP_REASON) {
+    if (back?.state === WRAP_UP && this.memberPauseReason(ext) === WRAPUP_REASON && (await wrapupEnabled())) {
       await this.apply(ext, WRAP_UP, { reasonCode: WRAPUP_REASON, linkedid: back.linkedid, queue: back.queue, source, force: true });
       await this.armWrapTimer(ext);
       return;
@@ -975,6 +987,12 @@ export class AgentStateManager {
           else await this.applyAvailable(ext, 'system');
           return;
         }
+        // Wrap-up switched off: Ready the moment the queue call ends (or back on the next call).
+        if (!(await wrapupEnabled())) {
+          if (!this.deviceCall(ext)) await this.afterCall(ext, 'ami');
+          else await this.applyAvailable(ext, 'ami');
+          return;
+        }
         await this.enterWrapup(ext, { linkedid, queue, source: 'ami' });
         return;
       }
@@ -1056,6 +1074,17 @@ export class AgentStateManager {
 
   private anyMemberPaused(ext: string): boolean {
     return this.monitor.memberInterfacesFor(ext).some((m) => m.paused);
+  }
+
+  /** Wrap-up was switched off: end every wrap-up in progress, as if each agent finished it. */
+  async finishAllWrapups(source = 'settings'): Promise<number> {
+    let ended = 0;
+    for (const [ext, st] of [...this.states]) {
+      if (st.state !== WRAP_UP) continue;
+      const [ok] = await this.finishWrapup(ext, source);
+      if (ok) ended += 1;
+    }
+    return ended;
   }
 
   /** After-call work: pause every member with __WRAPUP and arm the auto-release timer. */

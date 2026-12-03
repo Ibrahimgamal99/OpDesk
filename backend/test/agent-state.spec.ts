@@ -423,6 +423,26 @@ describe('ACD calls', () => {
     expect(mgr.stateOf('101')).toBe('wrap_up');
   });
 
+  it('wrap-up switched off: a queue call ends Ready, and switching it off ends a wrap-up in progress', async () => {
+    const { mgr, online } = setup();
+    mockSettings.WRAPUP_MAX_SECS = '0';
+    await online('101');
+    await mgr.queueLogin('101');
+    await mgr.handleAmiEvent({ Event: 'AgentConnect', Queue: '800', Interface: 'PJSIP/101', Linkedid: '1.1' });
+    await mgr.handleAmiEvent({ Event: 'AgentComplete', Queue: '800', Interface: 'PJSIP/101', Linkedid: '1.1' });
+    expect(mgr.stateOf('101')).toBe('wrap_up');
+    // Off while 101 is in wrap-up: the settings save ends it.
+    mockSettings.WRAPUP_ENABLED = '0';
+    expect(await mgr.finishAllWrapups()).toBe(1);
+    expect(mgr.stateOf('101')).toBe('ready');
+    // The next queue call has no wrap-up at all.
+    await mgr.handleAmiEvent({ Event: 'AgentConnect', Queue: '800', Interface: 'PJSIP/101', Linkedid: '2.2' });
+    expect(mgr.stateOf('101')).toBe('on_call');
+    await mgr.handleAmiEvent({ Event: 'AgentComplete', Queue: '800', Interface: 'PJSIP/101', Linkedid: '2.2' });
+    expect(mgr.stateOf('101')).toBe('ready');
+    expect(mgr.wrapTimers.size).toBe(0);
+  });
+
   it('finishWrapup returns to Available; only valid in wrap-up', async () => {
     const { mgr, online } = setup();
     mockSettings.WRAPUP_MAX_SECS = '0';

@@ -999,14 +999,21 @@
       "shiftResetHelp": "At this time each day status timers restart and reports split here. Nobody is logged out of their queues. Anyone left idle in Available is signed off until they come back.",
       "wrapUpLoadFailed": "Could not read the wrap-up setting.",
       "shiftResetLoadFailed": "Could not read the shift reset time.",
-      "wrapUpOffSaved": "Wrap-up auto-release turned off: agents stay in wrap-up until they finish it.",
+      "wrapUpOffSaved": "Wrap-up has no time limit: agents stay in wrap-up until they finish it.",
       "wrapUpSaved": "Wrap-up ceiling set to {{n}} s. Applies from the next completed call.",
       "wrapUpSaveFailed": "Could not save the wrap-up setting.",
       "shiftResetSaved": "The day restarts at {{time}}.",
       "shiftResetOffSaved": "Daily shift reset turned off: status timers keep running.",
       "shiftResetSaveFailed": "Could not save the shift reset time.",
       "saving": "Saving…",
-      "save": "Save changes"
+      "save": "Save changes",
+      "wrapUpMode": "Wrap-up",
+      "wrapUpModeHelp": "After-call work after a queue call. Off: the agent is Ready the moment the call ends. Up to a time limit: paused for at most the seconds below, and they can finish sooner. Until the agent finishes: paused until they press Finish. Applies from the next completed call; turning it off also ends wrap-ups in progress.",
+      "wrapUpModeOff": "Off",
+      "wrapUpModeLimit": "Up to a time limit",
+      "wrapUpModeUnlimited": "Until the agent finishes",
+      "wrapUpLimitHelp": "Longest an agent stays in wrap-up before returning to Ready ({{min}}–{{max}} s).",
+      "wrapUpDisabledSaved": "Wrap-up turned off: agents go straight to Ready after every call."
     }
   },
   "time": {
