@@ -51,6 +51,15 @@ export function normDeviceState(v: unknown): string {
 /** How often everyone is re-evaluated (and DND reconciled), seconds. */
 export const SWEEP_SECS = 30;
 
+/**
+ * How long a registered phone that drops is still held reachable, seconds. Reloading the
+ * browser tab closes the web softphone's WebSocket and Asterisk removes that contact at once,
+ * so every refresh read as a few seconds offline: a closed availability row and a live-board
+ * blink. A phone back within the grace records nothing. Only what OpDesk records waits: calls
+ * read Asterisk's own registrations, never this. registered -> push is not held.
+ */
+export const OFFLINE_GRACE_SECS = 30;
+
 /** What agent-state needs from a reachability source. */
 export interface ReachabilityListener {
   onReachability(ext: string, via: ReachVia | null, source?: string, prev?: ReachVia | null): Promise<void>;
@@ -78,6 +87,10 @@ export class RegistrationTracker {
   canWake: (ext: string) => Promise<boolean> = (ext) => sipPush.canWakeExtension(ext);
   private lock = new AsyncLock();
   private timer: NodeJS.Timeout | null = null;
+  /** See OFFLINE_GRACE_SECS; 0 = record a drop at once (tests). */
+  offlineGraceSecs = OFFLINE_GRACE_SECS;
+  /** ext -> the timer that records its drop once the grace is over. */
+  private graceTimers: Map<string, NodeJS.Timeout> = new Map();
 
   constructor(monitor: AMIExtensionsMonitor) {
     this.monitor = monitor;
@@ -146,6 +159,7 @@ export class RegistrationTracker {
   async hydrate(): Promise<void> {
     await this.syncDeviceStates();
     await dbm.registrationCloseAllOpen();
+    this.clearGrace();
     this.reach.clear();
     for (const ext of [...this.monitor.monitored]) {
       const via = await this.compute(ext);
@@ -157,13 +171,32 @@ export class RegistrationTracker {
   }
 
   /** Re-evaluate one extension; records and announces a change. */
-  async reevaluate(ext: string, source = 'ami'): Promise<void> {
+  /** Re-evaluate one extension; records and announces a change. `graceDone`: a drop's grace
+   *  is over, record it now. */
+  async reevaluate(ext: string, source = 'ami', opts: { graceDone?: boolean } = {}): Promise<void> {
     const e = String(ext).trim();
     if (!e) return;
     await this.lock.run(async () => {
       const prev = this.reach.get(e) ?? null;
-      const via = this.monitor.monitored.has(e) ? await this.compute(e) : null;
+      const monitored = this.monitor.monitored.has(e);
+      const via = monitored ? await this.compute(e) : null;
+      // Back (or reachable some other way) inside the grace: the drop never happened.
+      if (via !== null) this.cancelGrace(e);
       if (prev === via) return;
+      // A registered phone that drops is held for the grace (a reload); its timer, not the next
+      // event or sweep, records the drop if it is still gone.
+      if (prev === 'sip' && via === null && monitored && !opts.graceDone && this.offlineGraceSecs > 0) {
+        if (!this.graceTimers.has(e)) {
+          const t = setTimeout(() => {
+            this.graceTimers.delete(e);
+            this.reevaluate(e, source, { graceDone: true }).catch((err) => log.warning('reachability grace %s: %s', e, err));
+          }, this.offlineGraceSecs * 1000);
+          t.unref?.();
+          this.graceTimers.set(e, t);
+        }
+        return;
+      }
+      this.cancelGrace(e);
       if (prev) await dbm.registrationClose(e);
       if (via) {
         await dbm.registrationOpen(e, via, source);
@@ -223,5 +256,17 @@ export class RegistrationTracker {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.clearGrace();
+  }
+
+  private cancelGrace(ext: string): void {
+    const t = this.graceTimers.get(ext);
+    if (t) clearTimeout(t);
+    this.graceTimers.delete(ext);
+  }
+
+  private clearGrace(): void {
+    for (const t of this.graceTimers.values()) clearTimeout(t);
+    this.graceTimers.clear();
   }
 }

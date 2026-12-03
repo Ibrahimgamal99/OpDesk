@@ -19,6 +19,7 @@ function setup(wakeable: string[] = []) {
   const monitor = new AMIExtensionsMonitor({ host: '127.0.0.1', port: 1 });
   monitor.monitored = new Set(['100', '101']);
   const tracker = new RegistrationTracker(monitor);
+  tracker.offlineGraceSecs = 0; // a drop recorded at once, unless a test turns the grace on
   tracker.canWake = async (ext) => wakeable.includes(ext);
   const calls: Array<[string, ReachVia | null]> = [];
   tracker.listener = { onReachability: async (ext, via) => { calls.push([ext, via]); } };
@@ -107,5 +108,45 @@ describe('RegistrationTracker', () => {
     const { calls, hint } = setup();
     await hint('555', '0');
     expect(calls).toEqual([]);
+  });
+});
+
+describe('the offline grace (a browser tab reload)', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('a phone back within the grace records nothing', async () => {
+    const { tracker, calls, hint } = setup();
+    tracker.offlineGraceSecs = 30;
+    await hint('100', '0');
+    await hint('100', '4'); // the tab reloads: the WebSocket closes, the contact goes
+    expect(tracker.isReachable('100')).toBe(true);
+    await jest.advanceTimersByTimeAsync(10_000);
+    await hint('100', '0'); // registered again
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(calls).toEqual([['100', 'sip']]);
+    expect(mockRows).toEqual([['open', '100', 'sip', 'ami']]);
+    expect(tracker.isReachable('100')).toBe(true);
+  });
+
+  it('a phone still gone when the grace ends is recorded offline then', async () => {
+    const { tracker, calls, hint } = setup();
+    tracker.offlineGraceSecs = 30;
+    await hint('100', '0');
+    await hint('100', '4');
+    await jest.advanceTimersByTimeAsync(29_000);
+    expect(calls).toEqual([['100', 'sip']]);
+    await jest.advanceTimersByTimeAsync(2_000);
+    expect(calls).toEqual([['100', 'sip'], ['100', null]]);
+    expect(mockRows).toEqual([['open', '100', 'sip', 'ami'], ['close', '100']]);
+    expect(tracker.isReachable('100')).toBe(false);
+  });
+
+  it('a mobile app falling asleep (registered -> push) is not held', async () => {
+    const { tracker, calls, hint } = setup(['100']);
+    tracker.offlineGraceSecs = 30;
+    await hint('100', '0');
+    await hint('100', '4');
+    expect(calls).toEqual([['100', 'sip'], ['100', 'push']]);
   });
 });
