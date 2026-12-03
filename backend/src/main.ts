@@ -98,7 +98,13 @@ async function bootstrap(): Promise<void> {
   app.use(auditMutations);
 
   if (fs.existsSync(path.join(FRONTEND_PATH, 'assets'))) {
-    app.use('/assets', express.static(path.join(FRONTEND_PATH, 'assets'), { fallthrough: false }));
+    app.use('/assets', express.static(path.join(FRONTEND_PATH, 'assets')));
+    // A hashed asset that is not there is a plain 404: a tab opened before the last build asks
+    // for chunks that build replaced. With `fallthrough: false` the ENOENT reached the error
+    // filter and was logged and answered as an unhandled 500.
+    app.use('/assets', (_req: express.Request, res: express.Response) => {
+      res.status(404).type('text/plain').send('Not found');
+    });
   }
 
   app.enableShutdownHooks();

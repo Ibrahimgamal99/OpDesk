@@ -278,7 +278,8 @@
       "audioScore": "Audio score (MES)",
       "rtt": "RTT (round trip time)",
       "packets": "{{count}} packets",
-      "customer": "Customer"
+      "customer": "Customer",
+      "packetsPct": "{{count}} packets ({{pct}}%)"
     },
     "journey": {
       "title": "Call journey",
@@ -343,7 +344,8 @@
     "recordingForbidden": "You are not allowed to play this recording",
     "exportCsv": "Download CSV",
     "exportCsvHint": "Download these calls as a CSV file (up to 50,000 rows)",
-    "exportFailed": "Could not download the CSV file."
+    "exportFailed": "Could not download the CSV file.",
+    "speed": "Playback speed: {{rate}}×"
   },
   "recordings": {
     "loading": "Loading recordings…",
@@ -356,7 +358,8 @@
     "delete": "Delete recording",
     "deleteTitle": "Delete this recording?",
     "deleteMessage": "The recording of the call from {{from}} to {{to}} on {{when}} is deleted from the server. The call stays in Call History. This cannot be undone.",
-    "deleted": "Recording deleted."
+    "deleted": "Recording deleted.",
+    "fileMissing": "File missing"
   },
   "softphone": {
     "title": "Softphone",

@@ -68,6 +68,24 @@ async function assertNameFree(name: string, exceptId: number | null): Promise<vo
   if (await dbm.groupNameExists(name, exceptId)) throw new HttpError(409, 'Group name may already exist');
 }
 
+/**
+ * Who is an agent, and which queues a logged-in agent sits in, follow the group's agents and
+ * queues: re-read both for everyone the change touched and push the new presence, so "Log in
+ * to queues" appears (or goes) and a logged-in agent joins or leaves queues at once. Best
+ * effort: a failure here never fails the admin's save.
+ */
+async function refreshAgentPresence(...groups: ({ agent_extensions?: unknown[] } | null | undefined)[]): Promise<void> {
+  try {
+    const exts = [...new Set(groups.flatMap((g) => (g?.agent_extensions ?? []).map((e) => String(e))))];
+    if (!exts.length || !runtime.agentState) return;
+    runtime.agentState.refreshAgents(exts);
+    await runtime.agentState.syncAssignedQueues(exts);
+    if (runtime.bridge) await runtime.bridge.broadcastStateNow();
+  } catch (e) {
+    log.warning('Could not apply the group change to agents: %s', e);
+  }
+}
+
 @Controller()
 export class GroupsController {
   /** List all groups with agents, queues, and user ids. Auto `user_%` groups are hidden. */
@@ -104,6 +122,7 @@ export class GroupsController {
     if (body.queue_extensions && body.queue_extensions.length) await dbm.setGroupQueues(gid, body.queue_extensions);
     if (body.user_ids !== null && body.user_ids !== undefined) await dbm.setGroupUsers(gid, body.user_ids);
     await refreshLiveScopes();
+    await refreshAgentPresence(await dbm.getGroup(gid));
     setRedactedAuditDetail(req, {
       id: gid,
       name,
@@ -138,6 +157,8 @@ export class GroupsController {
     }
     if (body.user_ids !== null && body.user_ids !== undefined) await dbm.setGroupUsers(groupId, body.user_ids);
     await refreshLiveScopes();
+    // Everyone before and after: an agent taken out of the group leaves its queues too.
+    await refreshAgentPresence(g, await dbm.getGroup(groupId));
     // The lists sent replace the membership; the ones left out were not touched.
     setRedactedAuditDetail(req, {
       before: { name: g.name },
@@ -157,6 +178,7 @@ export class GroupsController {
     const before = await dbm.getGroup(groupId);
     if (!(await dbm.deleteGroup(groupId))) throw new HttpError(404, 'Group not found or cannot delete');
     await refreshLiveScopes();
+    await refreshAgentPresence(before);
     setRedactedAuditDetail(req, { deleted: before ? { id: groupId, name: before.name } : { id: groupId } });
     return { ok: true };
   }

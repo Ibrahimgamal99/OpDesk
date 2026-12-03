@@ -49,3 +49,5 @@ export { Card } from './Card';
 export type { CardProps } from './Card';
 export { Loading } from './Loading';
 export type { LoadingProps } from './Loading';
+export { PlaybackSpeed } from './PlaybackSpeed';
+export type { PlaybackSpeedProps } from './PlaybackSpeed';

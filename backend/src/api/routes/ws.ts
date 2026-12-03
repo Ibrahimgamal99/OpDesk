@@ -28,6 +28,7 @@ import { authenticateWsToken, type Principal } from '../../core/security';
 import * as dbm from '../../db/db-manager';
 import { extFromInterface, normalizeInterface, sameNumber, type AMIExtensionsMonitor } from '../../services/ami';
 import { NOT_READY_REASON_ERROR } from '../../services/agent-state';
+import { reloadExtensions } from '../../services/extensions-sync';
 
 const log = getLogger('api.routes.ws');
 
@@ -266,12 +267,6 @@ export async function transferTarget(
   return allowed.has(ctx) ? { context: ctx, priority: prio } : null;
 }
 
-function sameSet(a: Set<string>, b: Set<string>): boolean {
-  if (a.size !== b.size) return false;
-  for (const x of a) if (!b.has(x)) return false;
-  return true;
-}
-
 // ---------------------------------------------------------------------------
 // Server wiring
 // ---------------------------------------------------------------------------
@@ -458,19 +453,7 @@ export async function handleClientMessage(websocket: WebSocket, message: unknown
         }
         // Reconcile extensions with the PBX (refresh names; prune removed ones only when the
         // extension set really changed), then resync live status, calls and queues.
-        const extensions = await dbm.getExtensionsFromDb();
-        if (extensions !== null && extensions !== undefined) {
-          const names = await dbm.getExtensionNamesFromDb();
-          const fresh = new Set(extensions.map((e) => String(e)));
-          const bridge = getBridge();
-          if (bridge) {
-            bridge.extensionNames = names;
-            bridge.invalidateNames();
-          }
-          const changed = !sameSet(fresh, monitor.monitored);
-          monitor.monitored = fresh;
-          await dbm.syncAgentsFromExtensions([...fresh], names, changed);
-        }
+        await reloadExtensions(monitor);
         await monitor.loadDeviceTechs();
         await monitor.syncExtensionStatuses();
         await monitor.syncActiveCalls();

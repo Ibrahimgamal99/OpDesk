@@ -31,6 +31,8 @@ import {
   getRecordingsFromDb,
   insertCallNotification,
   LimitValueError,
+  ReportQueryTimeoutError,
+  resetSplitMaterializedCache,
   SEARCH_PUSHDOWN_MAX,
 } from '../src/db/manager/call-log';
 
@@ -280,6 +282,7 @@ describe('recordings list', () => {
     const args = (pool.keysetPage as jest.Mock).mock.calls[0];
     expect(args[0]).toBe('cdr');
     expect(args[3][0]).toContain("recordingfile != ''");
+    expect(args[3][0]).toContain("disposition = 'ANSWERED'");
     expect(args[4]).toEqual(['%199%', '%199%', '%199%', '%199%']);
     expect(args[6]).toEqual(['calldate', 'uniqueid', 'sequence']);
     expect(args.slice(7)).toEqual([10, 'abc', true]);
@@ -293,5 +296,28 @@ describe('recordings list', () => {
     q1.mockResolvedValueOnce({ cnt: 4 });
     expect(await getRecordingsCountFromDb({ search: '199', dateFrom: '2026-10-01' })).toBe(4);
     expect(q1.mock.calls[0][1]).toEqual(['%199%', '%199%', '%199%', '%199%', '2026-10-01']);
+  });
+});
+
+describe('call-log read: split materialization off, time-capped', () => {
+  beforeEach(() => resetSplitMaterializedCache());
+
+  it('runs under SET STATEMENT where the server has split_materialized', async () => {
+    q1.mockResolvedValueOnce({ sw: 'index_merge=on,split_materialized=on' });
+    await getCallLogFromDb({ dateFrom: '2026-12-03' });
+    const sql = String(q.mock.calls.at(-1)![0]);
+    expect(sql.startsWith("SET STATEMENT optimizer_switch='split_materialized=off', max_statement_time=60 FOR ")).toBe(true);
+  });
+
+  it('runs bare on a server without it (MariaDB 5.5 on Issabel)', async () => {
+    q1.mockResolvedValueOnce({ sw: 'index_merge=on' });
+    await getCallLogFromDb({ dateFrom: '2026-12-03' });
+    expect(String(q.mock.calls.at(-1)![0]).startsWith('SET STATEMENT')).toBe(false);
+  });
+
+  it('a read cancelled at the cap is an error, not an empty list', async () => {
+    q1.mockResolvedValueOnce({ sw: 'split_materialized=on' });
+    q.mockRejectedValueOnce(Object.assign(new Error('Query execution was interrupted (max_statement_time exceeded)'), { errno: 1969 }));
+    await expect(getCallLogFromDb({ dateFrom: '2026-01-01' })).rejects.toBeInstanceOf(ReportQueryTimeoutError);
   });
 });

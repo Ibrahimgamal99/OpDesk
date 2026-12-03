@@ -7366,3 +7366,6 @@ a.btn { text-decoration: none; }
 /* Webhook editor: keep the Save footer in view on a long form. */
 .crmx-card { overflow: visible; }
 .crmx-card > .ui-card-footer { position: sticky; inset-block-end: 0; z-index: var(--z-sticky); }
+
+/* Wide enough for "1.25×", so the row does not shift as the speed changes. */
+.ui-playback-speed { min-width: 6ch; justify-content: center; font-size: var(--text-xs); }

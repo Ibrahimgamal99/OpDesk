@@ -272,7 +272,8 @@
       "audioScore": "تقييم الصوت (MES)",
       "rtt": "زمن الرحلة ذهاباً وإياباً (RTT)",
       "packets": "{{count}} حزمة",
-      "customer": "العميل"
+      "customer": "العميل",
+      "packetsPct": "{{count}} حزمة ({{pct}}%)"
     },
     "journey": {
       "title": "مسار المكالمة",
@@ -337,7 +338,8 @@
     "recordingForbidden": "غير مسموح لك بتشغيل هذا التسجيل",
     "exportCsv": "تنزيل CSV",
     "exportCsvHint": "تنزيل هذه المكالمات كملف CSV (حتى 50,000 صف)",
-    "exportFailed": "تعذّر تنزيل ملف CSV."
+    "exportFailed": "تعذّر تنزيل ملف CSV.",
+    "speed": "سرعة التشغيل: {{rate}}×"
   },
   "recordings": {
     "loading": "جارٍ تحميل التسجيلات…",
@@ -350,7 +352,8 @@
     "delete": "حذف التسجيل",
     "deleteTitle": "حذف هذا التسجيل؟",
     "deleteMessage": "سيُحذف تسجيل المكالمة من {{from}} إلى {{to}} بتاريخ {{when}} من الخادم. تبقى المكالمة في سجل المكالمات. لا يمكن التراجع عن ذلك.",
-    "deleted": "تم حذف التسجيل."
+    "deleted": "تم حذف التسجيل.",
+    "fileMissing": "الملف غير موجود"
   },
   "softphone": {
     "title": "الهاتف",

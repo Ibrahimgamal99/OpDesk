@@ -1092,9 +1092,28 @@ export class AMIExtensionsMonitor {
    * to it. VOICEMAIL (something answered) and ABANDONED (the queue's verdict, not one
    * agent's miss) do not; nor does anything answered.
    */
-  shouldNotifyMissedOrBusy(cause: unknown, callInfo: CallInfo | null = null): boolean {
+  shouldNotifyMissedOrBusy(cause: unknown, callInfo: CallInfo | null = null, legAnswered = false): boolean {
+    // The hanging-up device leg itself answered: a call answered on the phone that ended while
+    // a second call rang the extension was read against that ringing call's entry.
+    if (legAnswered) return false;
+    // Cause 26 ("non-selected user clearing"): another device or agent took the call -- a
+    // colleague on a ring-all queue, or the same extension's phone while its browser rang. The
+    // caller was served, so nobody gets a missed-call notice. Agent reports read the CDR.
+    if (pyStr(cause).trim() === '26') return false;
     if (callInfo && callInfo['answer_time']) return false;
     return NOTIFY_OUTCOMES.has(this.mapCauseToStatus(cause));
+  }
+
+  /**
+   * True when *info* is another call's entry, and that call is still in progress: tagged with
+   * a different Linkedid whose channels are still up. A Linkedid with no live channels left is
+   * not proof of another call (an entry can carry its own call's premature per-channel
+   * Linkedid), so that case still counts as this call.
+   */
+  private isOtherLiveCall(info: CallInfo, linkedid: string, trackedLinkedid: string): boolean {
+    const own = pyStr(info['linkedid'] ?? '');
+    if (!own || own === linkedid || own === trackedLinkedid) return false;
+    return (this.linkedid2channels.get(own)?.size ?? 0) > 0;
   }
 
   /**
@@ -1259,6 +1278,14 @@ export class AMIExtensionsMonitor {
 
       const cause = dget(hangupEvent, 'Cause', '');
       const dialStatus = dget(callInfo, 'dialstatus', '');
+
+      // A supervisor's listen / whisper / barge leg (originated with a 'spy-' Linkedid) is not a
+      // call: no customer and no outcome, and the call log already folds it into the monitored
+      // call's journey. Pushed anyway, it reached the webhooks as "1009 -> 1011".
+      if (pyStr(hangupEvent['Linkedid'] || callInfo['linkedid'] || '').startsWith('spy-')) {
+        log.info(`⏸️ Skipping CRM send for ${pyStr(ext)}: supervision leg, not a call`);
+        return;
+      }
 
       if (!queue) queue = callInfo['queue'] || null;
       // The queue's own extension: push from the agent's perspective instead.
@@ -1644,6 +1671,9 @@ export class AMIExtensionsMonitor {
       return;
     }
     if (!uniqueid) uniqueid = this.ch2uniqueid.get(ch) || '';
+    // A device leg that answered was a conversation, never a missed call -- whatever entry the
+    // extension holds by now. Read before it is dropped (see shouldNotifyMissedOrBusy).
+    const chAnswered = this.answeredCh.has(ch);
     this.answeredCh.delete(ch);
 
     // Post-call VAD for a recorded channel (by uniqueid, else by channel for Local/
@@ -1770,7 +1800,7 @@ export class AMIExtensionsMonitor {
               // Only the party that was rung has a missed call: when actualExt fell
               // back to callerExt (who placed the call) there is nobody to notify.
               const [notify, callerVal] = this.missedCallParty(actualExt, callerInfo, actualExt !== callerExt ? callerExt : '');
-              if (actualExt && actualExt !== callerExt && notify && this.shouldNotifyMissedOrBusy(cause, callerInfo)) {
+              if (actualExt && actualExt !== callerExt && notify && this.shouldNotifyMissedOrBusy(cause, callerInfo, chAnswered)) {
                 this.notifyMissedCall(actualExt, callerVal, queue || callerInfo['queue'] || null, uniqueid, cause);
               }
             }
@@ -1794,7 +1824,7 @@ export class AMIExtensionsMonitor {
             const notifExt = isExtNumber(ext) ? ext! : null;
             if (notifExt && notifExt !== callerExt) {
               const [notify, callerVal] = this.missedCallParty(notifExt, callerInfo, callerExt);
-              if (notify && this.shouldNotifyMissedOrBusy(cause, callerInfo)) {
+              if (notify && this.shouldNotifyMissedOrBusy(cause, callerInfo, chAnswered)) {
                 this.notifyMissedCall(notifExt, callerVal, queue || callerInfo['queue'] || null, uniqueid, cause);
               }
             }
@@ -1827,14 +1857,14 @@ export class AMIExtensionsMonitor {
             this.scheduleCallFinished(ext, extInfo, p, queue, 'extension');
             extensionPushed = extensionPushed || pushes(ext);
             const [notify, callerVal] = this.missedCallParty(ext, extInfo, '', startedCall);
-            if (notify && this.shouldNotifyMissedOrBusy(cause, extInfo)) {
+            if (notify && this.shouldNotifyMissedOrBusy(cause, extInfo, chAnswered)) {
               this.notifyMissedCall(ext, callerVal, queue || extInfo['queue'] || null, uniqueid, cause);
             }
           }
         } else {
           log.info(`⏸️ Skipping CRM send for extension ${ext} - other channels still active (transfer in progress)`);
           const [notify, callerVal] = this.missedCallParty(ext, extInfo, '', startedCall);
-          if (notify && this.shouldNotifyMissedOrBusy(cause, extInfo)) {
+          if (notify && this.shouldNotifyMissedOrBusy(cause, extInfo, chAnswered)) {
             this.notifyMissedCall(ext, callerVal, queue || extInfo['queue'] || null, uniqueid, cause);
           }
         }
@@ -1861,6 +1891,12 @@ export class AMIExtensionsMonitor {
         else this.markCallEnded(ext, extInfo);
       } else if (extInfo && truthyObj(extInfo) && (extInfo['destchannel'] ?? null) === ch) {
         delete extInfo['destchannel'];
+      } else if (extInfo && truthyObj(extInfo) && this.isOtherLiveCall(extInfo, linkedid, trackedLinkedid)) {
+        // The entry is another call's, still in progress: a second call rang in and took it over
+        // while this one was talking. Its CRM data, missed-call verdict and live row are that
+        // call's own -- sending them for this hangup and deleting the entry pushed the wrong call
+        // to the CRM and dropped a ringing call from Live Calls.
+        log.info(`⏸️ ${ext}: ${ch} (${linkedid}) ended; the entry belongs to the live call ${pyStr(extInfo['linkedid'])} - left alone`);
       } else if (extInfo && truthyObj(extInfo)) {
         // Channel mismatch, but on the final hangup the entry still gets its push.
         if (isFinalHangup) {
@@ -1873,7 +1909,7 @@ export class AMIExtensionsMonitor {
             this.scheduleCallFinished(ext, extInfo, p, queue, 'extension');
             extensionPushed = extensionPushed || pushes(ext);
             const [notify, callerVal] = this.missedCallParty(ext, extInfo, '', startedCall);
-            if (notify && this.shouldNotifyMissedOrBusy(cause, extInfo)) {
+            if (notify && this.shouldNotifyMissedOrBusy(cause, extInfo, chAnswered)) {
               this.notifyMissedCall(ext, callerVal, queue || extInfo['queue'] || null, uniqueid, cause);
             }
           }
@@ -1974,7 +2010,13 @@ export class AMIExtensionsMonitor {
 
     if (ext) {
       const info = this.callInfo(ext);
-      if (meaningful(callerid)) info['callerid'] = callerid;
+      // An extension's own leg changing its caller ID to another number is the outbound route
+      // writing the number the trunk will send (1059 becomes 4550), not somebody calling 1059:
+      // the incoming party never arrives as CallerIDNum on the called endpoint's own channel.
+      // Kept, the CRM push read it as the incoming caller and reported the outbound call as
+      // inbound "4550 -> 1059".
+      const ownLegRewrite = /^(PJSIP|SIP)\//.test(ch) && extFromChannel(ch) === ext && callerid !== ext;
+      if (meaningful(callerid) && !ownLegRewrite) info['callerid'] = callerid;
       // CallerID *name* for the CRM push (Asterisk often sends "<unknown>").
       const cidName = (p['CallerIDName'] || '').trim();
       if (cidName && cidName !== '<unknown>' && cidName !== 'unknown') info['callerid_name'] = cidName;
