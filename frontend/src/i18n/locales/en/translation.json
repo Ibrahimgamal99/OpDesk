@@ -114,7 +114,14 @@
     "noMatches": "No extensions match these filters.",
     "noMatchesTitle": "No matching extensions",
     "search": "Search extensions",
-    "searchPlaceholder": "Search by number or name"
+    "searchPlaceholder": "Search by number or name",
+    "today": {
+      "label": "Today",
+      "calls": "calls",
+      "answered": "answered",
+      "missed": "missed",
+      "open": "Open today's calls"
+    }
   },
   "activeCalls": {
     "noActiveCalls": "No active calls",
@@ -1167,7 +1174,8 @@
       "queues": "Queue performance",
       "agents": "Agent performance",
       "adherence": "Adherence",
-      "drilldown": "Drilldown"
+      "drilldown": "Drilldown",
+      "extensions": "Extensions"
     },
     "period": {
       "last7": "Last 7 days",
@@ -1405,6 +1413,20 @@
         "status": {
           "text": "How the call ended, in the same words Call History uses."
         }
+      },
+      "extensions": {
+        "total": {
+          "text": "Every call this extension took part in: inbound, outbound and internal."
+        },
+        "missed": {
+          "text": "Inbound calls that rang this extension and were not answered."
+        },
+        "outAns": {
+          "text": "Outbound calls the other side picked up."
+        },
+        "internal": {
+          "text": "Calls to or from another extension; a call between two extensions counts for both."
+        }
       }
     },
     "export": {
@@ -1444,35 +1466,18 @@
       "trend": "Answered calls, last 7 days",
       "calls": "My calls"
     },
-    "layout": {
-      "button": "Customize",
-      "title": "Customize this page",
-      "intro": "Pick what this page shows and in what order. The figures themselves do not change.",
-      "saveFor": "Save for",
-      "forMe": "Just me",
-      "forEveryone": "Everyone (default)",
-      "forGroup": "Group: {{name}}",
-      "saved": "Layout saved.",
-      "reset": "Saved layout removed.",
-      "resetButton": "Reset",
-      "loadFailed": "Could not read the layouts.",
-      "saveFailed": "Could not save the layout.",
-      "items": {
-        "summary": "Headline figures",
-        "directions": "Inbound and outbound",
-        "dailyCharts": "Calls per day (by direction, inbound outcomes)",
-        "queueCards": "One card per queue",
-        "queueCompare": "Queues side by side",
-        "trend": "7-day trend"
-      },
-      "allHidden": "Everything on this page is hidden",
-      "allHiddenHint": "Use Customize, above, to show sections again."
-    },
     "endedBy": {
       "agent": "Agent",
       "customer": "Customer",
       "system": "System",
       "unknown": "Not recorded"
+    },
+    "extensions": {
+      "title": "Extension performance",
+      "count": "{{count}} extensions",
+      "export": "Every extension’s figures as a CSV file",
+      "search": "Search extension or name",
+      "outAnswered": "Out answered"
     }
   },
   "agent": {

@@ -773,3 +773,19 @@ export interface CallMixResponse {
   statuses: { status: string; total: number; inbound: number; outbound: number; internal: number }[];
   ended_by: { inbound: EndedByCounts; outbound: EndedByCounts };
 }
+
+/** One extension's figures over a period: GET /api/analytics/extensions, and today's figures
+ *  on the Extensions page (GET /api/extensions/today-stats). */
+export interface ExtensionStats {
+  extension: string;
+  name: string;
+  total_calls: number;
+  inbound_calls: number;
+  inbound_answered: number;
+  missed_calls: number;
+  outbound_calls: number;
+  outbound_answered: number;
+  internal_calls: number;
+  talk_secs: number;
+  aht_secs: number | null;
+}

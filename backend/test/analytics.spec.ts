@@ -20,6 +20,7 @@ jest.mock('../src/db/db-manager', () => ({
   pruneWebhookDeliveries: jest.fn(async () => 0),
   getDidNames: jest.fn(async () => ({ '0225550100': 'Sales line' })),
   getExtensionNamesFromDb: jest.fn(async () => ({ '202': 'Omar Hassan', '201': '201' })),
+  getExtensionsFromDb: jest.fn(async () => ['201', '202', '203', '209']),
 }));
 jest.mock('../src/services/call-log', () => ({
   callLog: jest.fn(),
@@ -401,6 +402,26 @@ describe('agent performance', () => {
     mocked(callLog).mockResolvedValue([call({}), call({ extension: '301' })]);
     const rows = await A.computeAgentPerformance('2026-10-01', '2026-10-07', { allowedAgents: null });
     expect(rows.map((r) => r.agent_extension)).toEqual(['201', '301']);
+  });
+});
+
+describe('extension report', () => {
+  test('every extension in scope, quiet ones included; internal calls count for both parties', async () => {
+    settings();
+    mocked(callLog).mockResolvedValue([
+      call({}),                                                                   // 201 in, answered, talk 40
+      call({ status: 'MISSED', disposition: 'NO ANSWER', talk: 0 }),               // 201 missed
+      call({ call_type: 'OUT', app: 'direct', dst: '0100', talk: 60 }),            // 201 out, answered
+      call({ call_type: 'INTERNAL', app: 'direct', src: '201', dst: '202', extension: '202', talk: 30 }),
+      call({ extension: '203', call_type: 'OUT', app: 'direct', status: 'BUSY', disposition: 'BUSY', talk: 0 }),
+    ]);
+    const rows = await A.computeExtensionReport('2026-10-01', '2026-10-07', ['201', '202', '209']);
+    const by = Object.fromEntries(rows.map((r) => [r.extension, r]));
+    expect(Object.keys(by).sort()).toEqual(['201', '202', '209']); // 203 out of scope, 209 quiet
+    expect(by['201']).toMatchObject({ total_calls: 4, inbound_calls: 2, inbound_answered: 1, missed_calls: 1, outbound_calls: 1, outbound_answered: 1, internal_calls: 1, talk_secs: 130, aht_secs: 50 });
+    expect(by['202']).toMatchObject({ name: 'Omar Hassan', total_calls: 1, internal_calls: 1, talk_secs: 30, aht_secs: null });
+    expect(by['209']).toMatchObject({ total_calls: 0, talk_secs: 0 });
+    expect(rows[0].extension).toBe('201'); // busiest first
   });
 });
 

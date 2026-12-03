@@ -6,8 +6,8 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { ActionMessage, Extension, AgentStateInfo, PauseReason } from '../types';
-import { getUser } from '../auth';
+import type { ActionMessage, Extension, AgentStateInfo, ExtensionStats, PauseReason } from '../types';
+import { fetchWithAuth, getUser } from '../auth';
 import { StatusBadge, AGENT_STATE_META, DEVICE_STATUS_META, resolveAgentMeta, type StatusMeta } from './statusBadge';
 import { usePauseReasons } from '../hooks/usePauseReasons';
 import { breakPressure, type BreakPressure } from '../hooks/usePresenceControls';
@@ -180,6 +180,8 @@ interface RowContext {
   onOpenTimeline: (ext: string, name: string) => void;
   onOpenCalls: (ext: string, name: string) => void;
   onCallExtension?: (ext: string) => void;
+  /** Today's figures per extension the viewer may see (their history scope). */
+  today: Record<string, ExtensionStats>;
 }
 
 export function ExtensionsPanel({
@@ -261,7 +263,21 @@ export function ExtensionsPanel({
     { value: 'desk', label: t('extensions.filter.deskPhone', 'Desk phone') },
   ], typeCounts, typeFilter);
 
+  // Today's figures per extension (calls, answered, missed, talk): refreshed every minute.
+  const [todayStats, setTodayStats] = useState<Record<string, ExtensionStats>>({});
+  useEffect(() => {
+    let live = true;
+    const load = () => fetchWithAuth('/api/extensions/today-stats')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { stats?: Record<string, ExtensionStats> } | null) => { if (live && d?.stats) setTodayStats(d.stats); })
+      .catch(() => undefined);
+    load();
+    const id = window.setInterval(load, 60_000);
+    return () => { live = false; window.clearInterval(id); };
+  }, []);
+
   const ctx: RowContext = {
+    today: todayStats,
     now,
     reasons,
     // Agents see the floor read-only; supervisors (their groups) and admins get the ⋯ menu.
@@ -385,6 +401,27 @@ export function ExtensionsPanel({
         <AgentCallsModal agent={callsFor.ext} name={callsFor.name} dateRange={today} onClose={() => setCallsFor(null)} />
       )}
     </Page>
+  );
+}
+
+/**
+ * "Today: 12 calls · 9 answered · 3 missed · 00:42:10": the extension's figures since
+ * midnight; a click opens today's calls. Nothing when the viewer may not see them.
+ */
+function TodayLine({ ext, name, ctx, compact }: { ext: string; name: string; ctx: RowContext; compact?: boolean }) {
+  const { t } = useTranslation();
+  const st = ctx.today[ext];
+  if (!st) return null;
+  const answered = st.inbound_answered + st.outbound_answered;
+  return (
+    <button type="button" className={`ext-today${compact ? ' is-compact' : ''}`} onClick={() => ctx.onOpenCalls(ext, name)}
+            title={t('extensions.today.open', "Open today's calls")}>
+      {!compact && <span className="ext-today-label">{t('extensions.today.label', 'Today')}</span>}
+      <span><b>{st.total_calls.toLocaleString()}</b> {t('extensions.today.calls', 'calls')}</span>
+      <span><b>{answered.toLocaleString()}</b> {t('extensions.today.answered', 'answered')}</span>
+      {st.missed_calls > 0 && <span className="is-missed"><b>{st.missed_calls.toLocaleString()}</b> {t('extensions.today.missed', 'missed')}</span>}
+      <span className="u-mono">{fmtTimer(st.talk_secs)}</span>
+    </button>
   );
 }
 
@@ -572,6 +609,8 @@ function ExtensionCard({ row, ctx, menuReasons }: { row: ExtensionRow; ctx: RowC
         )}
       </div>
 
+      <TodayLine ext={extension.extension} name={extension.name || extension.extension} ctx={ctx} />
+
       {extension.call_info && (isInCall || isRinging) && (
         <div className="extension-info">
           <CallLine ext={extension} />
@@ -604,6 +643,7 @@ function ExtensionsList({ rows, ctx, menuReasons }: { rows: ExtensionRow[]; ctx:
         <span>{t('common.status', 'Status')}</span>
         <span>{t('nav.queues', 'Queues')}</span>
         <span>{t('activeCalls.table.talkingTo')}</span>
+        <span>{t('extensions.today.label', 'Today')}</span>
         <span />
       </div>
       {rows.map((row) => {
@@ -638,6 +678,7 @@ function ExtensionsList({ rows, ctx, menuReasons }: { rows: ExtensionRow[]; ctx:
                 <span className="u-mono u-fg-muted">{ext.call_info.duration}</span>
               )}
             </div>
+            <div className="ext-row-today"><TodayLine ext={ext.extension} name={ext.name || ext.extension} ctx={ctx} compact /></div>
             <div className="ext-row-actions">
               {inCall && ctx.canSupervise && <SuperviseActions target={ext.extension} onAction={ctx.onSupervisorAction} />}
               <ActionsMenu row={row} ctx={ctx} menuReasons={menuReasons} />

@@ -1562,6 +1562,86 @@ export async function computeAgentPerformance(
   return result;
 }
 
+/** One extension's figures over a period (the Extensions report, and today's figures on the
+ *  live Extensions page). */
+export interface ExtensionStats {
+  extension: string;
+  name: string;
+  total_calls: number;
+  inbound_calls: number;
+  inbound_answered: number;
+  missed_calls: number;
+  outbound_calls: number;
+  outbound_answered: number;
+  internal_calls: number;
+  talk_secs: number;
+  aht_secs: number | null;
+}
+
+/**
+ * Every PBX extension in scope, with its calls over the period: inbound (answered / missed),
+ * outbound (answered), internal (made and received, so a call between two extensions counts
+ * for both) and talk time. Extensions with no calls are listed too, with zeros: a quiet
+ * extension is an answer, not a gap. AHT is over answered customer calls.
+ */
+export async function computeExtensionReport(
+  dateFrom: string | null | undefined,
+  dateTo: string | null | undefined,
+  allowedExtensions: Scope = null,
+): Promise<ExtensionStats[]> {
+  const [df, dt] = defaultDates(dateFrom, dateTo);
+  const names = await getAgentNames();
+  const pbx = ((await dbm.getExtensionsFromDb()) ?? []).map(String);
+  const inScope = allowedExtensions == null ? null : new Set(allowedExtensions.map(String));
+  const stats = new Map<string, ExtensionStats & { customerAnswered: number; customerTalk: number }>();
+  const get = (ext: string) => {
+    let st = stats.get(ext);
+    if (!st) {
+      stats.set(ext, (st = {
+        extension: ext, name: dget(names, ext, ext), total_calls: 0, inbound_calls: 0, inbound_answered: 0, missed_calls: 0,
+        outbound_calls: 0, outbound_answered: 0, internal_calls: 0, talk_secs: 0, aht_secs: null, customerAnswered: 0, customerTalk: 0,
+      }));
+    }
+    return st;
+  };
+  for (const e of pbx) if (!inScope || inScope.has(e)) get(e);
+  const rows = await periodCallLogRows(df, dt, null, allowedExtensions);
+  const want = (ext: string) => !!ext && isDigits(ext) && (!inScope || inScope.has(ext));
+  for (const r of rows) {
+    const ext = sgetOr(r, 'extension');
+    const type = dget<unknown>(r, 'call_type', '');
+    const answered = rowAnswered(r);
+    const talk = answered ? intOr0(dget(r, 'talk', null)) : 0;
+    if (type === 'IN' || type === 'OUT') {
+      if (!want(ext)) continue;
+      const st = get(ext);
+      st.total_calls += 1;
+      if (type === 'IN') {
+        st.inbound_calls += 1;
+        if (answered) st.inbound_answered += 1;
+        else st.missed_calls += 1;
+      } else {
+        st.outbound_calls += 1;
+        if (answered) st.outbound_answered += 1;
+      }
+      st.talk_secs += talk;
+      if (answered) { st.customerAnswered += 1; st.customerTalk += talk; }
+    } else {
+      // Internal: the extension that answered and the one that called both took part.
+      const parties = new Set([ext, sgetOr(r, 'src')].filter(want));
+      for (const p of parties) {
+        const st = get(p);
+        st.total_calls += 1;
+        st.internal_calls += 1;
+        st.talk_secs += talk;
+      }
+    }
+  }
+  return [...stats.values()]
+    .map(({ customerAnswered, customerTalk, ...st }) => ({ ...st, aht_secs: customerAnswered ? pyRound(customerTalk / customerAnswered) : null }))
+    .sort((a, b) => b.total_calls - a.total_calls || a.extension.localeCompare(b.extension, undefined, { numeric: true }));
+}
+
 /** The directions an agent's calls split into (computeAgentCalls). */
 export const AGENT_CALL_DIRECTIONS = ['IN', 'OUT', 'INTERNAL'] as const;
 export type AgentCallDirection = (typeof AGENT_CALL_DIRECTIONS)[number];

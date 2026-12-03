@@ -1,13 +1,12 @@
 import { Fragment, useMemo, useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLayout } from '../lib/analyticsLayout';
 import { TALKED, useOpenCalls } from '../lib/callExplore';
 import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, Legend, LabelList, ResponsiveContainer,
 } from 'recharts';
-import { BarChart3, CalendarRange, Grid3x3, Hourglass, ListOrdered, SlidersHorizontal } from 'lucide-react';
+import { BarChart3, CalendarRange, Grid3x3, Hourglass, ListOrdered } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import type { QueueKPIRow, HeatmapData } from '../types';
 import {
@@ -96,7 +95,6 @@ interface Props { dateRange: DateRange }
  */
 export function AnalyticsQueues({ dateRange }: Props) {
   const { t } = useTranslation();
-  const layout = useLayout('queues');
   // The queue cards' counts open their calls in the drilldown.
   const openCalls = useOpenCalls();
   const [compareBy, setCompareBy] = useState<CompareKey>('sla');
@@ -243,7 +241,6 @@ export function AnalyticsQueues({ dateRange }: Props) {
     </span>
   );
 
-  // The sections in the order this person's layout gives; a hidden one is skipped.
   const sections: Record<string, React.ReactNode> = {
     queueCards: (
       <>
@@ -430,11 +427,7 @@ export function AnalyticsQueues({ dateRange }: Props) {
         <AnalyticsExportButton report="queues" dateRange={dateRange}
           title={t('analytics.export.queuesTitle', 'Every queue’s figures as a CSV file')} />
       </div>
-      {layout.order.map((id) => <Fragment key={id}>{sections[id]}</Fragment>)}
-      {layout.order.length === 0 && (
-        <EmptyState icon={SlidersHorizontal} title={t('analytics.layout.allHidden', 'Everything on this page is hidden')}
-                    description={t('analytics.layout.allHiddenHint', 'Use Customize, above, to show sections again.')} />
-      )}
+      {['queueCards', 'compare', 'detail'].map((id) => <Fragment key={id}>{sections[id]}</Fragment>)}
     </div>
   );
 }

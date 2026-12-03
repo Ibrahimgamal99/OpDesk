@@ -581,18 +581,3 @@ CREATE TABLE IF NOT EXISTS call_leg_qos (
     INDEX idx_linkedid (linkedid),
     INDEX idx_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- Analytics page layouts: which KPI cards, charts and columns a page shows, and in what order.
--- scope default (scope_id 0) = everyone, group = a group's default, user = one person's own.
--- items is a JSON list of {id, shown}; every figure keeps its formula and scope, only what is
--- shown changes.
-CREATE TABLE IF NOT EXISTS analytics_layouts (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    scope ENUM('default','group','user') NOT NULL,
-    scope_id INT NOT NULL DEFAULT 0,
-    page VARCHAR(32) NOT NULL,
-    items TEXT NOT NULL,
-    updated_by INT NULL,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_layout (scope, scope_id, page)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
