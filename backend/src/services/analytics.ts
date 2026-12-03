@@ -1797,6 +1797,8 @@ export interface DrilldownOptions {
   agentExt?: string | null;
   direction?: string | null;
   dispositionFilter?: string | null;
+  /** 'queue' = calls that entered a queue, 'direct' = inbound calls that did not. */
+  appFilter?: string | null;
   page?: number;
   pageSize?: number;
   allowedQueues?: Scope;
@@ -1837,7 +1839,12 @@ export async function computeDrilldown(
   const allRows = await periodCallLogRows(df, dt, opts.allowedQueues ?? null, opts.allowedAgents ?? null, true);
 
   const wantDir = direction && ['IN', 'OUT', 'INTERNAL'].includes(direction.toUpperCase()) ? direction.toUpperCase() : null;
-  const wantStatus = dispositionFilter ? drilldownStatusFilter(dispositionFilter) : null;
+  // One status, or several comma-separated ("Answered" opened from a card is a conversation:
+  // ANSWERED + DROPPED; "Unanswered" is every other status).
+  const wantStatuses = dispositionFilter
+    ? new Set(dispositionFilter.split(',').map((v) => v.trim()).filter(Boolean).map(drilldownStatusFilter))
+    : null;
+  const wantApp = opts.appFilter === 'queue' || opts.appFilter === 'direct' ? opts.appFilter : null;
 
   // With `facets`, the same pass also counts each filter's values under every OTHER filter
   // -- a facet ignores its own selection, so the choices beside the picked one stay
@@ -1854,8 +1861,10 @@ export async function computeDrilldown(
     const rowAgent = sgetOr(r, 'extension');
     const queueOk = !(queueExt && rowQueue !== queueExt);
     const agentOk = !(agentExt && rowAgent !== agentExt);
-    const directionOk = !(wantDir && callType !== wantDir);
-    const statusOk = !(wantStatus && rowStatus !== wantStatus);
+    const directionOk = !(wantDir && callType !== wantDir)
+      && !(wantApp === 'queue' && !isQueueCall(r))
+      && !(wantApp === 'direct' && (callType !== 'IN' || isQueueCall(r)));
+    const statusOk = !(wantStatuses && wantStatuses.size && !wantStatuses.has(String(rowStatus)));
 
     if (opts.facets) {
       if (queueOk && agentOk && statusOk) bump(facets.direction, callType);

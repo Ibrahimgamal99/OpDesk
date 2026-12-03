@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLayout } from '../lib/analyticsLayout';
+import { TALKED, useOpenCalls } from '../lib/callExplore';
 import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, Legend, LabelList, ResponsiveContainer,
@@ -91,6 +92,8 @@ interface Props { dateRange: DateRange }
 export function AnalyticsQueues({ dateRange }: Props) {
   const { t } = useTranslation();
   const layout = useLayout('queues');
+  // The queue cards' counts open their calls in the drilldown.
+  const openCalls = useOpenCalls();
   const [compareBy, setCompareBy] = useState<CompareKey>('sla');
   const [detailQueue, setDetailQueue] = useState<string>(ALL);
 
@@ -252,9 +255,13 @@ export function AnalyticsQueues({ dateRange }: Props) {
               ? <Badge tone="danger">{t('analytics.queues.belowTarget', 'Below SLA target')}</Badge> : undefined}
             periodLabel={t('analytics.queues.offered', 'Offered')}
             period={q.total_calls}
+            onPeriodClick={openCalls ? () => openCalls({ queue: q.queue_extension }) : undefined}
+            periodClickLabel={t('analytics.explore.show', 'Show these calls')}
             periodParts={[
-              { label: t('metrics.answered'), n: q.answered_calls },
-              { label: t('metrics.abandoned'), n: q.abandoned_calls },
+              { label: t('metrics.answered'), n: q.answered_calls,
+                onClick: openCalls ? () => openCalls({ queue: q.queue_extension, status: TALKED }) : undefined },
+              { label: t('metrics.abandoned'), n: q.abandoned_calls,
+                onClick: openCalls ? () => openCalls({ queue: q.queue_extension, status: 'ABANDONED' }) : undefined },
             ]}
             metrics={metricsOf(q)}
           />

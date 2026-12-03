@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import type { ExploreFilter } from './AnalyticsDrilldown';
+import { NOT_TALKED, TALKED, useOpenCalls, type CallFilter } from '../lib/callExplore';
 import {
   CheckCircle2, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, Timer, UserCheck,
 } from 'lucide-react';
@@ -181,8 +181,10 @@ interface CardsProps {
   previous?: PeriodFigures | null;
   /** Agents have no queue figures, so their Abandoned card counts their missed calls. */
   isAgent?: boolean;
-  /** Opens the calls behind a figure (Analytics drilldown). Absent: figures are plain text. */
-  onExplore?: (filter: ExploreFilter) => void;
+  /** The period the figures cover when it is not the app's date range (the Dashboard's
+   *  today): a click opens that period's calls. Figures open the drilldown for anyone who has
+   *  one (not agents). */
+  exploreScope?: Pick<CallFilter, 'from' | 'to'>;
 }
 
 /** previous → current change, or null when there is nothing to compare. */
@@ -192,8 +194,10 @@ function change(cur: number | null | undefined, prev: number | null | undefined)
 }
 
 /** The headline row for every call in the period, in and out. */
-export function SummaryStats({ figures: f, previous: p, isAgent, onExplore }: CardsProps) {
+export function SummaryStats({ figures: f, previous: p, isAgent, exploreScope }: CardsProps) {
   const { t } = useTranslation();
+  const openCalls = useOpenCalls();
+  const opener = (filter: CallFilter) => (openCalls ? () => openCalls({ ...filter, ...exploreScope }) : undefined);
   const tips = metricTips(t);
   const q = f.queue;
   const missed = f.all.calls - f.all.answered;
@@ -201,7 +205,7 @@ export function SummaryStats({ figures: f, previous: p, isAgent, onExplore }: Ca
   const cards: StatCardProps[] = [
     {
       icon: <PhoneCall size={16} />, label: t('metrics.totalCalls'), value: f.all.calls.toLocaleString(),
-      ...(onExplore ? { onClick: () => onExplore({}), clickLabel: t('analytics.explore.show', 'Show these calls') } : {}),
+      onClick: opener({}),
       tip: tips.totalCalls, delta: change(f.all.calls, p?.all.calls),
       desc: t('dashboard.kpi.totalSplitInternal', {
         in: f.inbound.calls.toLocaleString(), out: f.outbound.calls.toLocaleString(), internal: f.internal.toLocaleString(),
@@ -209,6 +213,7 @@ export function SummaryStats({ figures: f, previous: p, isAgent, onExplore }: Ca
     },
     {
       icon: <CheckCircle2 size={16} />, label: t('metrics.answered'), value: f.all.answered.toLocaleString(),
+      onClick: opener({ status: TALKED }),
       tip: tips.answered, delta: change(f.all.answered, p?.all.answered), good: 'up',
       desc: t('metrics.contactRateOf', { rate: fmtPct(f.all.contactRate) }),
     },
@@ -220,15 +225,18 @@ export function SummaryStats({ figures: f, previous: p, isAgent, onExplore }: Ca
     },
     isAgent || !q ? {
       icon: <PhoneMissed size={16} />, label: t('metrics.missed'), value: missed.toLocaleString(),
+      onClick: opener({ status: NOT_TALKED }),
       tip: tips.missed, tone: missed > 0 ? 'danger' : '',
     } : {
       icon: <PhoneMissed size={16} />, label: t('metrics.abandoned'), value: q.abandoned.toLocaleString(),
+      onClick: opener({ direction: 'IN', status: 'ABANDONED' }),
       tip: tips.abandoned, delta: change(q.abandoned, p?.queue?.abandoned), good: 'down',
       desc: t('metrics.abandonRateOf', { rate: fmtPct(q.abandonRate) }),
       tone: VERDICT_TONE[abandonVerdict(q.abandonRate)],
     },
     {
       icon: <Timer size={16} />, label: t('metrics.aht'), value: fmtSecs(f.all.ahtSecs),
+      onClick: opener({ status: TALKED }),
       tip: tips.aht, delta: change(f.all.ahtSecs, p?.all.ahtSecs), good: 'down',
     },
   ];
@@ -237,7 +245,7 @@ export function SummaryStats({ figures: f, previous: p, isAgent, onExplore }: Ca
 }
 
 /** Inbound and outbound, one figure card each. */
-export function DirectionCards({ figures: f, previous: p, periodLabel, onExplore }: Omit<CardsProps, 'isAgent'> & {
+export function DirectionCards({ figures: f, previous: p, periodLabel, exploreScope }: Omit<CardsProps, 'isAgent'> & {
   /** What the period is called on the card: "Today so far", "2026-09-26 → 2026-10-25". */
   periodLabel: string;
 }) {
@@ -283,35 +291,49 @@ export function DirectionCards({ figures: f, previous: p, periodLabel, onExplore
       : []),
   ];
   const o = f.outbound.outcomes;
+  const openCalls = useOpenCalls();
+  const opener = (filter: CallFilter) => (openCalls ? () => openCalls({ ...filter, ...exploreScope }) : undefined);
+  // The calls behind each metric: counts and the rates over them open their calls.
+  const metricFilter = (direction: 'IN' | 'OUT', key: string): CallFilter | null => {
+    if (key === 'answered' || key === 'aht' || key === 'talk' || key === 'contactRate' || key === 'answerRate') return { direction, status: TALKED };
+    if (key === 'abandoned' || key === 'abandonRate') return { direction, status: 'ABANDONED' };
+    if (key === 'sla' || key === 'avgWait' || key === 'fcr') return { direction, app: 'queue' };
+    return null;
+  };
+  const withOpen = (direction: 'IN' | 'OUT', metrics: Metric[]): Metric[] =>
+    metrics.map((m) => {
+      const fl = metricFilter(direction, m.key);
+      return fl ? { ...m, onClick: opener(fl) } : m;
+    });
 
   return (
     <div className="dcards">
       <FigureCard
         icon={<PhoneIncoming size={18} />} title={t('direction.inbound', 'Inbound')}
         periodLabel={periodLabel}
-        onPeriodClick={onExplore ? () => onExplore({ direction: 'IN' }) : undefined}
+        onPeriodClick={opener({ direction: 'IN' })}
         periodClickLabel={t('analytics.explore.show', 'Show these calls')}
         period={f.inbound.calls}
         periodDelta={change(f.inbound.calls, p?.inbound.calls)}
         periodParts={f.inboundSplit ? [
-          { label: t('analytics.overview.viaQueue', 'Queue'), n: f.inboundSplit.queue },
-          { label: t('analytics.overview.direct', 'Direct'), n: f.inboundSplit.direct },
+          { label: t('analytics.overview.viaQueue', 'Queue'), n: f.inboundSplit.queue, onClick: opener({ direction: 'IN', app: 'queue' }) },
+          { label: t('analytics.overview.direct', 'Direct'), n: f.inboundSplit.direct, onClick: opener({ direction: 'IN', app: 'direct' }) },
         ] : []}
-        metrics={inboundMetrics}
+        metrics={withOpen('IN', inboundMetrics)}
       />
       <FigureCard
         icon={<PhoneOutgoing size={18} />} title={t('direction.outbound', 'Outbound')}
         periodLabel={periodLabel}
-        onPeriodClick={onExplore ? () => onExplore({ direction: 'OUT' }) : undefined}
+        onPeriodClick={opener({ direction: 'OUT' })}
         periodClickLabel={t('analytics.explore.show', 'Show these calls')}
         period={f.outbound.calls}
         periodDelta={change(f.outbound.calls, p?.outbound.calls)}
         periodParts={o ? [
-          { label: callStatusLabel(t, 'UNANSWERED'), n: o.noAnswer },
-          { label: callStatusLabel(t, 'BUSY'), n: o.busy },
-          { label: callStatusLabel(t, 'FAILURE'), n: o.failed },
+          { label: callStatusLabel(t, 'UNANSWERED'), n: o.noAnswer, onClick: opener({ direction: 'OUT', status: 'UNANSWERED' }) },
+          { label: callStatusLabel(t, 'BUSY'), n: o.busy, onClick: opener({ direction: 'OUT', status: 'BUSY' }) },
+          { label: callStatusLabel(t, 'FAILURE'), n: o.failed, onClick: opener({ direction: 'OUT', status: 'FAILURE' }) },
         ] : []}
-        metrics={outboundMetrics}
+        metrics={withOpen('OUT', outboundMetrics)}
       />
     </div>
   );

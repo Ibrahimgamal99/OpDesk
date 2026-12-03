@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { NOT_TALKED, TALKED } from '../lib/callExplore';
 import { useTranslation } from 'react-i18next';
 import {
   Download, FileSpreadsheet, X, ArrowUpDown, Activity, PhoneCall, PhoneIncoming, PhoneOutgoing, ArrowLeftRight, Layers, User,
@@ -38,6 +39,8 @@ export interface ExploreFilter {
   disposition?: string;
   queue?: string;
   agent?: string;
+  /** 'queue' / 'direct' (inbound): the Queue and Direct counts' calls. */
+  app?: string;
 }
 
 interface Props { dateRange: DateRange; initial?: ExploreFilter }
@@ -53,14 +56,16 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
   const [agent, setAgent] = useState(initial?.agent ?? '');
   const [direction, setDirection] = useState(initial?.direction ?? '');
   const [disposition, setDisposition] = useState(initial?.disposition ?? '');
+  const [app, setApp] = useState(initial?.app ?? '');
 
-  const hasFilters = !!(queue || agent || direction || disposition);
+  const hasFilters = !!(queue || agent || direction || disposition || app);
 
   function clearFilters() {
     setQueue('');
     setAgent('');
     setDirection('');
     setDisposition('');
+    setApp('');
   }
 
   const buildParams = useCallback((p: number) => {
@@ -75,12 +80,13 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
     if (agent)       params.set('agent', agent);
     if (direction)   params.set('direction', direction);
     if (disposition) params.set('disposition', disposition);
+    if (app)         params.set('app', app);
     return params;
-  }, [dateRange, queue, agent, direction, disposition]);
+  }, [dateRange, queue, agent, direction, disposition, app]);
 
   useEffect(() => {
     setPage(1);
-  }, [dateRange, queue, agent, direction, disposition]);
+  }, [dateRange, queue, agent, direction, disposition, app]);
 
   const { data, loading, error } = useAnalyticsFetch(
     () => analyticsGet<DrilldownResponse>(`/api/analytics/drilldown?${buildParams(page)}`),
@@ -103,7 +109,18 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
   const directionOptions = facets?.direction ? presentOptions(allDirections, facets.direction, direction) : allDirections;
   const allStatuses: DropdownOption[] = [...new Set([...CALL_STATUS_ORDER, ...Object.keys(facets?.status ?? {})])]
     .map(s => ({ value: s, label: callStatusLabel(t, s), dotColor: callStatusColor(s) }));
-  const statusOptions = facets?.status ? presentOptions(allStatuses, facets.status, disposition) : allStatuses;
+  const singleStatusOptions = facets?.status ? presentOptions(allStatuses, facets.status, disposition) : allStatuses;
+  // A figure can open several statuses at once ("Answered" = answered + dropped, "Unanswered"
+  // = every other): offered as one choice, named for what the figure counted.
+  const groupLabel = (v: string) => {
+    const parts = v.split(',');
+    if (parts.length === TALKED.length && TALKED.every((s) => parts.includes(s))) return t('analytics.explore.talked', 'Answered (all conversations)');
+    if (parts.length === NOT_TALKED.length && NOT_TALKED.every((s) => parts.includes(s))) return t('analytics.explore.notTalked', 'Unanswered (every outcome)');
+    return parts.map((x) => callStatusLabel(t, x)).join(' + ');
+  };
+  const statusOptions: DropdownOption[] = disposition.includes(',')
+    ? [{ value: disposition, label: groupLabel(disposition) }, ...singleStatusOptions]
+    : singleStatusOptions;
   // Queue and agent are exact matches, picked from the values the period holds (in scope,
   // under the other filters), so "80" can never mean every queue that contains it.
   const valueOptions = (counts: Record<string, number> | undefined, selected: string): DropdownOption[] => {
@@ -193,6 +210,23 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
                 options={[{ value: '', label: t('common.allStatuses') }, ...statusOptions]}
               />
             </div>
+            {app && (
+              <div data-active>
+                <Dropdown
+                  value={app}
+                  onChange={setApp}
+                  icon={Layers}
+                  size="md"
+                  minWidth={140}
+                  ariaLabel={t('analytics.explore.route', 'Route')}
+                  options={[
+                    { value: '', label: t('analytics.explore.anyRoute', 'Queue and direct') },
+                    { value: 'queue', label: t('analytics.explore.viaQueue', 'Through a queue') },
+                    { value: 'direct', label: t('analytics.explore.direct', 'Direct (inbound)') },
+                  ]}
+                />
+              </div>
+            )}
             {hasFilters && (
               <button type="button" className="btn btn-ghost" onClick={clearFilters}>
                 <X size={14} />

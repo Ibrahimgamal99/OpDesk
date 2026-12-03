@@ -311,8 +311,9 @@ export function DashboardPanel({ state, connected, lastUpdate }: DashboardPanelP
                 <div className="dash-section-label"><CalendarDays size={14} />{t('common.today', 'Today')}</div>
                 {today ? (
                   <>
-                    <SummaryStats figures={today} isAgent={isAgent} />
-                    <DirectionCards figures={today} periodLabel={t('dashboard.todaySoFar', 'Today so far')} />
+                    {/* Today's figures open today's calls (the app's date range may be another). */}
+                    <SummaryStats figures={today} isAgent={isAgent} exploreScope={{ from: todayStr(), to: todayStr() }} />
+                    <DirectionCards figures={today} periodLabel={t('dashboard.todaySoFar', 'Today so far')} exploreScope={{ from: todayStr(), to: todayStr() }} />
                   </>
                 ) : <Loading />}
               </>

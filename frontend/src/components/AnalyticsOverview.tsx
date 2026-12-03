@@ -18,7 +18,7 @@ import {
 import { Alert, Card, EmptyState, Tooltip } from './ui';
 import { StatCard, StatRow, VERDICT_TONE, type StatCardProps } from './FigureCards';
 import { DirectionCards, SummaryStats, figuresFromKpis } from './DirectionCards';
-import type { ExploreFilter } from './AnalyticsDrilldown';
+import { useOpenCalls, type CallFilter } from '../lib/callExplore';
 import { AnalyticsExportButton } from './AnalyticsExport';
 
 function delta(a: number | null | undefined, b: number | null | undefined): number | null {
@@ -26,11 +26,7 @@ function delta(a: number | null | undefined, b: number | null | undefined): numb
   return parseFloat((a - b).toFixed(1));
 }
 
-interface Props {
-  dateRange: DateRange;
-  /** Opens the drilldown on the calls behind a clicked figure. */
-  onExplore?: (filter: ExploreFilter) => void;
-}
+interface Props { dateRange: DateRange }
 
 /**
  * Analytics → Overview: the chosen range, top to bottom.
@@ -43,10 +39,11 @@ interface Props {
  *
  * Every chart has one axis: a rate and a count never share a plot.
  */
-export function AnalyticsOverview({ dateRange, onExplore }: Props) {
+export function AnalyticsOverview({ dateRange }: Props) {
   const { t } = useTranslation();
   const countInternal = useCountInternal();
   const layout = useLayout('overview');
+  const openCalls = useOpenCalls();
   // A phone cannot spare 180px for the DID labels beside their bars.
   const narrow = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
   const { data, loading, error } = useAnalyticsFetch(
@@ -105,7 +102,6 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
   const period = rangeLabel(dateRange);
 
   // ── 3. Queue service: how the queue treated the people who waited in it ─────
-  const showCalls = t('analytics.explore.show', 'Show these calls');
   const queueService: StatCardProps[] = [
     {
       icon: <Gauge size={16} />,
@@ -126,7 +122,7 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
       delta: delta(cur.abandonment_rate, prev?.abandonment_rate),
       good: 'down',
       tone: VERDICT_TONE[abandonVerdict(cur.abandonment_rate)],
-      ...(onExplore ? { onClick: () => onExplore({ direction: 'IN', disposition: 'ABANDONED' }), clickLabel: showCalls } : {}),
+      onClick: openCalls ? () => openCalls({ direction: 'IN', status: 'ABANDONED' }) : undefined,
     },
     {
       icon: <PhoneOff size={16} />,
@@ -137,6 +133,7 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
       delta: delta(cur.short_abandon_rate, prev?.short_abandon_rate),
       good: 'down',
       tone: VERDICT_TONE[abandonVerdict(cur.short_abandon_rate)],
+      onClick: openCalls ? () => openCalls({ direction: 'IN', status: 'ABANDONED' }) : undefined,
     },
     {
       icon: <Hourglass size={16} />,
@@ -198,6 +195,7 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
   const outbound = t('direction.outbound', 'Outbound');
   const internal = t('direction.internal', 'Internal');
   const byDay = trend.map((p) => ({
+    day: p.date,
     date: p.date.slice(5),
     inbound: p.total_calls,
     outbound: p.outbound_total ?? 0,
@@ -206,6 +204,13 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
     abandoned: p.abandoned_calls,
   }));
   const daily = byDay.length > 1;           // one day has no trend to draw
+  // A day's bar opens that day's calls (of the chart's kind).
+  const dayClick = (filter: CallFilter) => openCalls
+    ? (e: { activePayload?: Array<{ payload?: { day?: string } }> } | null) => {
+      const day = e?.activePayload?.[0]?.payload?.day;
+      if (day) openCalls({ ...filter, from: day, to: day });
+    }
+    : undefined;
   const byHour = hourly.map((h) => ({ ...h, label: `${String(h.hour).padStart(2, '0')}:00` }));
   const hasHours = byHour.some((h) => h.inbound + h.outbound + h.internal > 0);
   // Inbound calls per number dialled; the route's name where the PBX gives one.
@@ -238,12 +243,12 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
   const sections: Record<string, React.ReactNode> = {
     summary: (
       <>
-      <SummaryStats figures={figures} previous={previous} onExplore={onExplore} />
+      <SummaryStats figures={figures} previous={previous} />
       </>
     ),
     directions: (
       <>
-      <DirectionCards figures={figures} previous={previous} periodLabel={period} onExplore={onExplore} />
+      <DirectionCards figures={figures} previous={previous} periodLabel={period} />
       </>
     ),
     queueService: (
@@ -270,7 +275,7 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
               label={t('analytics.overview.byDirection', 'Calls by direction')}
               chart={<div className="an-chart-wrap" dir="ltr">
               <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={byDay} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                <BarChart data={byDay} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} onClick={dayClick({})} className={openCalls ? 'an-chart-clickable' : undefined}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="date" tick={axisTick} axisLine={false} tickLine={false} />
                   <YAxis tick={axisTick} width={40} axisLine={false} tickLine={false} allowDecimals={false} />
@@ -297,7 +302,7 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
               label={t('analytics.overview.inboundOutcomes', 'Inbound outcomes')}
               chart={<div className="an-chart-wrap" dir="ltr">
               <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={byDay} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                <BarChart data={byDay} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} onClick={dayClick({ direction: 'IN' })} className={openCalls ? 'an-chart-clickable' : undefined}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="date" tick={axisTick} axisLine={false} tickLine={false} />
                   <YAxis tick={axisTick} width={40} axisLine={false} tickLine={false} allowDecimals={false} />
