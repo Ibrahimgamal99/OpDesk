@@ -110,7 +110,22 @@ Then:
 2. Sign in as **`admin`** with the password you entered, or the default `OpDesk@2026` if you pressed Enter. Change it from the profile menu.
 3. Under **Users**, link users to their extensions so they get a softphone.
 
-**To update**, re-run `sudo ./install.sh` from `/opt/OpDesk`. Your settings and port are kept. **To uninstall**, run `sudo ./install.sh --uninstall` ([what it removes](docs/guides/installation.md#uninstalling)). Upgrading from the Python backend (1.x)? See [the upgrade notes](docs/guides/installation.md#upgrading-from-the-python-backend-opdesk-1x).
+### Update
+
+```bash
+cd /opt/OpDesk && sudo ./install.sh                 # asks "1) update 2) uninstall": press Enter to update
+cd /opt/OpDesk && sudo ./install.sh --update --yes  # unattended
+```
+
+The installer pulls the latest code, keeps `backend/.env`, `cert/`, the HTTPS port and the domain, rebuilds, and restarts the `opdesk` service. Database changes are applied automatically when the backend starts. If a build fails, the previous build keeps running, so a failed update does not take OpDesk down.
+
+- The pull is fast-forward only: if files under `/opt/OpDesk` were edited on the server, the update stops. Run `git status` there to see them, then keep or discard them before updating.
+- Press **Ctrl+F5** in the browser after an update to load the new version.
+- Docker: `git pull && docker compose up --build -d`.
+
+More in the [installation guide](docs/guides/installation.md#updating). Upgrading from the Python backend (1.x)? See [the upgrade notes](docs/guides/installation.md#upgrading-from-the-python-backend-opdesk-1x).
+
+**To uninstall**, run `sudo ./install.sh --uninstall` ([what it removes](docs/guides/installation.md#uninstalling)).
 
 **Docker**:
 
