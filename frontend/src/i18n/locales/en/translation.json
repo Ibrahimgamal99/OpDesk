@@ -1229,7 +1229,8 @@
       "missed": "Missed",
       "missedNotRatedTip": "Left out of the answer rate",
       "missedBusy": "{{n}} on another call",
-      "missedShort": "{{n}} short ring"
+      "missedShort_one": "{{n}} short ring",
+      "missedShort_other": "{{n}} short rings"
     },
     "drilldown": {
       "title": "Drilldown explorer",
@@ -1434,7 +1435,9 @@
         "queueCards": "One card per queue",
         "queueCompare": "Queues side by side",
         "trend": "7-day trend"
-      }
+      },
+      "allHidden": "Everything on this page is hidden",
+      "allHiddenHint": "Use Customize, above, to show sections again."
     }
   },
   "agent": {

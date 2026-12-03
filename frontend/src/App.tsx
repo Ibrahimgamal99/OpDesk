@@ -571,7 +571,7 @@ function App({ onLogout }: AppProps) {
   // redirect away from other tabs.
   const userRole = getUser()?.role;
   useEffect(() => {
-    if (userRole === 'agent' && !['dashboard', 'extensions', 'calls', 'queues', 'call-log', 'contacts', 'profile'].includes(activeTab)) {
+    if (userRole === 'agent' && !['dashboard', 'extensions', 'calls', 'queues', 'call-log', 'contacts', 'profile', 'analytics'].includes(activeTab)) {
       navigate(`/${DEFAULT_TAB}`, { replace: true });
       return;
     }

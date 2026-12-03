@@ -6,7 +6,7 @@ import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, Legend, LabelList, ResponsiveContainer,
 } from 'recharts';
-import { BarChart3, CalendarRange, Grid3x3, Hourglass, ListOrdered } from 'lucide-react';
+import { BarChart3, CalendarRange, Grid3x3, Hourglass, ListOrdered, SlidersHorizontal } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import type { QueueKPIRow, HeatmapData } from '../types';
 import {
@@ -419,6 +419,10 @@ export function AnalyticsQueues({ dateRange }: Props) {
           title={t('analytics.export.queuesTitle', 'Every queue’s figures as a CSV file')} />
       </div>
       {layout.order.map((id) => <Fragment key={id}>{sections[id]}</Fragment>)}
+      {layout.order.length === 0 && (
+        <EmptyState icon={SlidersHorizontal} title={t('analytics.layout.allHidden', 'Everything on this page is hidden')}
+                    description={t('analytics.layout.allHiddenHint', 'Use Customize, above, to show sections again.')} />
+      )}
     </div>
   );
 }

@@ -1232,7 +1232,8 @@
       "missed": "فائتة",
       "missedNotRatedTip": "غير محسوبة في نسبة الرد",
       "missedBusy": "{{n}} أثناء مكالمة أخرى",
-      "missedShort": "{{n}} رنين قصير"
+      "missedShort_one": "{{n}} رنين قصير",
+      "missedShort_other": "{{n}} رنين قصير"
     },
     "drilldown": {
       "title": "استعراض تفصيلي",
@@ -1441,7 +1442,9 @@
         "queueCards": "بطاقة لكل طابور",
         "queueCompare": "مقارنة الطوابير",
         "trend": "اتجاه 7 أيام"
-      }
+      },
+      "allHidden": "كل محتوى هذه الصفحة مخفي",
+      "allHiddenHint": "استخدم \"تخصيص\" في الأعلى لإظهار الأقسام مرة أخرى."
     }
   },
   "agent": {

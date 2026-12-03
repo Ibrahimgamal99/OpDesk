@@ -72,7 +72,12 @@ export function useLayout(page: LayoutPage): { order: string[]; source: LayoutSo
       cache.set(page, p);
       p.catch(() => cache.delete(page));
     }
-    p.then((v) => { if (live) setState(v); }).catch(() => undefined);
+    p.then((v) => {
+      if (!live) return;
+      // A missing or empty answer is the built-in page, never a blank one.
+      const items = Array.isArray(v?.items) && v.items.length ? v.items : builtinLayout(page);
+      setState({ items, source: v?.source ?? 'builtin' });
+    }).catch(() => undefined);
     return () => { live = false; };
   }, [page, version]);
   return { order: state.items.filter((i) => i.shown).map((i) => i.id), source: state.source };

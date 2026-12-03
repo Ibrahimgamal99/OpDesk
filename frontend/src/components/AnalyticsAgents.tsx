@@ -177,7 +177,7 @@ export function AnalyticsAgents({ dateRange }: Props) {
                         <div className="cl-secondary" title={t('analytics.agents.missedNotRatedTip', 'Left out of the answer rate')}>
                           {[
                             (a.missed_while_busy ?? 0) > 0 ? t('analytics.agents.missedBusy', { defaultValue: '{{n}} on another call', n: a.missed_while_busy }) : null,
-                            (a.missed_short ?? 0) > 0 ? t('analytics.agents.missedShort', { defaultValue: '{{n}} short ring', n: a.missed_short }) : null,
+                            (a.missed_short ?? 0) > 0 ? t('analytics.agents.missedShort', { defaultValue: '{{n}} short rings', n: a.missed_short, count: a.missed_short }) : null,
                           ].filter(Boolean).join(' · ')}
                         </div>
                       )}

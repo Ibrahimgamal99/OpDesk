@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, ResponsiveContainer } from 'recharts';
-import { Clock, Headset, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, TrendingUp, UserCheck } from 'lucide-react';
+import { Clock, Gauge, Headset, PhoneCall, PhoneIncoming, PhoneMissed, TrendingUp, UserCheck } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import {
   addDays, analyticsGet, buildDateParams, fmtPct, fmtSecs, perPersonRateVerdict, rangeLabel, useAnalyticsFetch,
@@ -60,7 +60,7 @@ export function AnalyticsMyPerformance({ dateRange }: { dateRange: DateRange }) 
     { icon: <Clock size={16} />, label: t('metrics.aht'), value: fmtSecs(r?.aht_secs ?? null) },
     { icon: <PhoneIncoming size={16} />, label: t('metrics.talkTime'), value: fmtSecs(r?.talk_secs ?? null) },
     ...(r?.sla_contribution_pct !== null && r?.sla_contribution_pct !== undefined
-      ? [{ icon: <PhoneOutgoing size={16} />, label: t('analytics.agents.slaContrib'), value: fmtPct(r.sla_contribution_pct) }]
+      ? [{ icon: <Gauge size={16} />, label: t('analytics.agents.slaContrib'), value: fmtPct(r.sla_contribution_pct) }]
       : []),
   ];
   // daily_trend is the seven days ending on the period's last day.

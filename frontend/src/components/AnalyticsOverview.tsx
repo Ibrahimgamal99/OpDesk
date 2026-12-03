@@ -7,7 +7,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, Legend, ResponsiveContainer,
 } from 'recharts';
 import {
-  BarChart3, Clock, Gauge, Headset, Hourglass, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, RefreshCcw, Undo2,
+  BarChart3, Clock, Gauge, Headset, Hourglass, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, RefreshCcw, SlidersHorizontal, Undo2,
 } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import type { DidVolume, ExecutiveKPIResponse, HourVolume, VolumeTrendPoint } from '../types';
@@ -15,7 +15,7 @@ import {
   fmtSecs, fmtPct, buildDateParams, analyticsGet, useAnalyticsFetch, useCountInternal, kpiTip, metricTips, rangeLabel,
   slaVerdict, abandonVerdict, fcrVerdict, perPersonRateVerdict,
 } from './analyticsUtils';
-import { Alert, Card, Tooltip } from './ui';
+import { Alert, Card, EmptyState, Tooltip } from './ui';
 import { StatCard, StatRow, VERDICT_TONE, type StatCardProps } from './FigureCards';
 import { DirectionCards, SummaryStats, figuresFromKpis } from './DirectionCards';
 import type { ExploreFilter } from './AnalyticsDrilldown';
@@ -398,6 +398,10 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
           title={t('analytics.export.trendTitle', 'Calls per day as a CSV file')} />
       </div>
       {layout.order.map((id) => <Fragment key={id}>{sections[id]}</Fragment>)}
+      {layout.order.length === 0 && (
+        <EmptyState icon={SlidersHorizontal} title={t('analytics.layout.allHidden', 'Everything on this page is hidden')}
+                    description={t('analytics.layout.allHiddenHint', 'Use Customize, above, to show sections again.')} />
+      )}
     </div>
   );
 }

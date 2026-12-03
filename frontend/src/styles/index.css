@@ -7581,7 +7581,7 @@ a.btn { text-decoration: none; }
 /* A figure that opens the calls behind it (Analytics -> Drilldown): reads as the figure, with a
    link affordance on hover and focus only. */
 .dcard-link {
-  background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit;
+  background: none; border: 0; padding: 0; margin: 0; font-family: inherit; color: inherit;
   text-align: start; cursor: pointer; border-radius: var(--radius-sm);
 }
 .dcard-link:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
