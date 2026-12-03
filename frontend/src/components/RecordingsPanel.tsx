@@ -7,7 +7,7 @@ import {
 import { api, messageOf } from '../lib/api';
 import { fmtBytes, fmtTimer } from '../lib/format';
 import { PageRange } from './PageRange';
-import { AudioPlayer } from './CallLogPanel';
+import { AudioPlayer, formatCallDate } from './CallLogPanel';
 import type { DateRange } from './analyticsUtils';
 import '../styles/work.css';
 
@@ -123,7 +123,11 @@ export function RecordingsPanel({ dateRange, onDateRangeChange, tabs }: Recordin
   const columns: Column<RecordingRow>[] = [
     {
       key: 'dateTime', header: t('callLog.table.dateTime'), primary: true,
-      cell: row => <span className="u-nowrap">{new Date(row.calldate).toLocaleString()}</span>,
+      // The same date words as Call History ("Today 10:20"), not the browser's long form.
+      cell: row => {
+        const d = formatCallDate(row.calldate, t);
+        return <span className="u-nowrap">{d.date} <span className="u-mono">{d.time}</span></span>;
+      },
     },
     { key: 'src', header: t('callLog.table.src'), cell: row => <span className="cl-phone">{row.src || '—'}</span> },
     { key: 'dst', header: t('callLog.table.dest'), cell: row => <span className="cl-phone">{row.dst || '—'}</span> },

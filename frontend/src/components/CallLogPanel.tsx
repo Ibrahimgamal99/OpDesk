@@ -59,7 +59,8 @@ function endedByLabel(
   return null;
 }
 
-function formatCallDate(dateStr: string, t: TFunction): { date: string; time: string } {
+/** "Today 10:20", "Yesterday 09:05", "Dec 1 14:30": Call History's date, shared with Recordings. */
+export function formatCallDate(dateStr: string, t: TFunction): { date: string; time: string } {
   const d = new Date(dateStr);
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
