@@ -1903,6 +1903,46 @@ export interface DrilldownOptions {
   slaThresholds?: SlaThresholds | null;
   /** Also count each filter's values under the other filters (see DrilldownFacets). */
   facets?: boolean;
+  /** The outside number (caller or destination), exact. */
+  numberFilter?: string | null;
+  /** The DID an inbound call came in on, exact. */
+  didFilter?: string | null;
+  /** The hour of day (0-23) the call started. */
+  hourFilter?: number | null;
+  /** The day of week the call started: 0 = Monday .. 6 = Sunday. */
+  dowFilter?: number | null;
+  /** A time-of-day window, 'HH:MM' to 'HH:MM' (end exclusive; may wrap midnight). */
+  todFrom?: string | null;
+  todTo?: string | null;
+}
+
+/** The report figures' own slices (a caller, a DID, an hour, a weekday, a time window). */
+export function drilldownExtraFilter(opts: DrilldownOptions): ((r: Row) => boolean) | null {
+  const num = opts.numberFilter?.trim() || null;
+  const did = opts.didFilter?.trim() || null;
+  const hour = Number.isInteger(opts.hourFilter) ? (opts.hourFilter as number) : null;
+  const dow = Number.isInteger(opts.dowFilter) ? (opts.dowFilter as number) : null;
+  const tod = (v: string | null | undefined) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? ''));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const a = tod(opts.todFrom);
+  const b = tod(opts.todTo);
+  const window = a !== null && b !== null && a !== b;
+  if (!num && !did && hour === null && dow === null && !window) return null;
+  return (r: Row) => {
+    if (num && sgetOr(r, 'phone_number') !== num) return false;
+    if (did && sgetOr(r, 'did') !== did) return false;
+    const d = r.calldate instanceof Date ? r.calldate : null;
+    if ((hour !== null || dow !== null || window) && !d) return false;
+    if (d && hour !== null && d.getHours() !== hour) return false;
+    if (d && dow !== null && (d.getDay() + 6) % 7 !== dow) return false;
+    if (d && window) {
+      const m = d.getHours() * 60 + d.getMinutes();
+      if (!(a! < b! ? m >= a! && m < b! : m >= a! || m < b!)) return false;
+    }
+    return true;
+  };
 }
 
 /**
@@ -1933,7 +1973,9 @@ export async function computeDrilldown(
   // outcomes=true: the drilldown shows and filters by call status, so it reads the CEL
   // hangup facts Call History does -- a call is MISSED in both, never MISSED in one and
   // UNANSWERED in the other.
-  const allRows = await periodCallLogRows(df, dt, opts.allowedQueues ?? null, opts.allowedAgents ?? null, true);
+  const scanned = await periodCallLogRows(df, dt, opts.allowedQueues ?? null, opts.allowedAgents ?? null, true);
+  const extra = drilldownExtraFilter(opts);
+  const allRows = extra ? scanned.filter(extra) : scanned;
 
   const wantDir = direction && ['IN', 'OUT', 'INTERNAL'].includes(direction.toUpperCase()) ? direction.toUpperCase() : null;
   // One status, or several comma-separated ("Answered" opened from a card is a conversation:

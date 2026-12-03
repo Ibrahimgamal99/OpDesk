@@ -18,6 +18,17 @@ export interface CallFilter {
   agent?: string;
   /** 'queue' = calls that entered a queue; 'direct' = inbound calls that did not. */
   app?: 'queue' | 'direct';
+  /** An outside number: the caller of an inbound call, the destination of an outbound one. */
+  number?: string;
+  /** The DID an inbound call came in on. */
+  did?: string;
+  /** The hour of day (0-23) the calls started. */
+  hour?: number;
+  /** The weekday the calls started: 0 = Monday .. 6 = Sunday. */
+  dow?: number;
+  /** A time-of-day window, 'HH:MM' to 'HH:MM'. */
+  todFrom?: string;
+  todTo?: string;
   /** The period (YYYY-MM-DD) when it is not the app's date range (the Dashboard's today, a
    *  chart's one day). Analytics adopts it on arrival. */
   from?: string;
@@ -36,6 +47,14 @@ export function callExplorerUrl(f: CallFilter): string {
   if (f.queue) p.set('queue', f.queue);
   if (f.agent) p.set('agent', f.agent);
   if (f.app) p.set('app', f.app);
+  if (f.number) p.set('number', f.number);
+  if (f.did) p.set('did', f.did);
+  if (f.hour !== undefined) p.set('hour', String(f.hour));
+  if (f.dow !== undefined) p.set('dow', String(f.dow));
+  if (f.todFrom && f.todTo) {
+    p.set('tod_from', f.todFrom);
+    p.set('tod_to', f.todTo);
+  }
   if (f.from && f.to) {
     p.set('date_from', f.from);
     p.set('date_to', f.to);
