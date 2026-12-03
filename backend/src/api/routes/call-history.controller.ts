@@ -19,7 +19,7 @@ import { getLogger } from '../../core/logger';
 import { dateIso } from '../../core/py';
 import { assertCallVisible, historyExtensions, isUnrestricted, type ScopeLike } from '../../core/scope';
 import * as dbm from '../../db/db-manager';
-import { LimitValueError } from '../../db/db-manager';
+import { LimitValueError, ReportQueryTimeoutError } from '../../db/db-manager';
 import type { Row } from '../../db/pool';
 import {
   buildCallJourneyFromCdr,
@@ -220,6 +220,7 @@ export class CallHistoryController {
       });
     } catch (e) {
       if (e instanceof LimitValueError) throw new HttpError(400, e.message);
+      if (e instanceof ReportQueryTimeoutError) throw new HttpError(503, 'The call history read took too long. Pick a shorter date range or narrow the search.');
       log.error('Error fetching call log: %s', e);
       throw new HttpError(500, 'Failed to fetch call log');
     }
@@ -260,6 +261,7 @@ export class CallHistoryController {
         supervision: false,
       });
     } catch (e) {
+      if (e instanceof ReportQueryTimeoutError) throw new HttpError(503, 'The call history read took too long. Pick a shorter date range or narrow the search.');
       log.error('Error exporting call log: %s', e);
       throw new HttpError(500, 'Failed to fetch call log');
     }

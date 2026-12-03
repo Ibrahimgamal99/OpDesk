@@ -367,6 +367,12 @@ export interface CallLogQuery {
 }
 
 /** Python's ValueError for a bad `limit`: not a database error, so it propagates. */
+/** A call-log read the server cancelled at REPORT_QUERY_TIMEOUT_SECS: a 503, never "no calls". */
+export class ReportQueryTimeoutError extends Error {}
+
+/** Seconds a call-log read may run before MariaDB cancels it. */
+export const REPORT_QUERY_TIMEOUT_SECS = 60;
+
 export class LimitValueError extends Error {
   constructor(message: string) {
     super(message);
@@ -635,11 +641,55 @@ export async function getCallLogFromDb(opts: CallLogQuery = {}): Promise<Row[]> 
       params.push(limit);
     }
 
-    data = await query(sql, params, 'cdr');
+    // Split materialization off for this statement: MariaDB 10.11 returned a wrong (much
+    // shorter) list with it on -- see noSplitMaterialized.
+    data = await query((await noSplitMaterialized()) + sql, params, 'cdr');
   } catch (e) {
+    // Cancelled at the time cap: say so, rather than answer an empty list that reads as "no calls".
+    const err = e as { errno?: number; code?: string };
+    if (err && (err.errno === 1969 || err.code === 'ER_STATEMENT_TIMEOUT')) {
+      log.warning('Call log read cancelled after %ss', REPORT_QUERY_TIMEOUT_SECS);
+      throw new ReportQueryTimeoutError('The call history read took too long');
+    }
     log.warning('⚠️  Database error getting call log: %s', e);
   }
   return data;
+}
+
+/** Cached: '' or the SET STATEMENT prefix, once the server has been asked. */
+let splitPrefix: Promise<string> | null = null;
+
+/**
+ * The prefix that turns off MariaDB's split-materialized ("lateral derived") optimisation for
+ * one statement. On MariaDB 10.11 it returns WRONG rows for the call-log query (GROUP BY
+ * linkedid derived tables joined on linkedid): a day of 53 calls listed 1, while the header
+ * count was right; with it off all 53 come back at the same speed. '' where the server has no
+ * such switch (MySQL, MariaDB before 10.3 such as Issabel 5's 5.5): SET STATEMENT is not there
+ * either, and neither is the bug.
+ */
+export function noSplitMaterialized(): Promise<string> {
+  if (!splitPrefix) {
+    splitPrefix = (async () => {
+      try {
+        const row = await queryOne('SELECT @@optimizer_switch AS sw', [], 'cdr');
+        // max_statement_time caps the read (a huge range would otherwise hold a connection for
+        // minutes); both settings exist wherever split_materialized does (MariaDB 10.3+).
+        return /split_materialized=/.test(pyStr(row?.sw ?? ''))
+          ? `SET STATEMENT optimizer_switch='split_materialized=off', max_statement_time=${REPORT_QUERY_TIMEOUT_SECS} FOR `
+          : '';
+      } catch (e) {
+        log.debug('optimizer_switch read failed: %s', e);
+        splitPrefix = null; // ask again next time
+        return '';
+      }
+    })();
+  }
+  return splitPrefix;
+}
+
+/** Tests: forget the cached answer. */
+export function resetSplitMaterializedCache(): void {
+  splitPrefix = null;
 }
 
 /**
