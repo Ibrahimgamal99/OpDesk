@@ -2190,5 +2190,9 @@
     "available": "set you Available",
     "dndOff": "turned your DND off",
     "dndOn": "turned on Do Not Disturb for you"
+  },
+  "ws": {
+    "connected": "Connected to server",
+    "notConnected": "Not connected to server"
   }
 }

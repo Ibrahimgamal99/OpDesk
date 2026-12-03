@@ -4908,7 +4908,9 @@ select.form-input option:checked {
 .ui-table-wrap--framed {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  overflow: hidden;
+  /* Scrolls, never clips: a table wider than its frame (a tablet) kept its last columns
+     out of reach. The radius still clips the corners. */
+  overflow: auto;
 }
 
 .ui-table {
@@ -7586,3 +7588,7 @@ a.btn { text-decoration: none; }
 }
 .dcard-link:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .dcard-link:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+
+/* Arabic letters join: letter-spacing (the uppercase kicker labels' tracking) pulls them
+   apart into separate glyphs. Right-to-left text never gets any. */
+[dir='rtl'] *, [dir='rtl'] *::before, [dir='rtl'] *::after { letter-spacing: normal !important; }

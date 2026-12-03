@@ -925,7 +925,8 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
       key: 'dst', header: t('callLog.table.dest'),
       cell: call => <PartyCell number={call.dst} name={call.dst === call.phone_number ? call.customer_name : null} />,
     },
-    { key: 'app', header: t('callLog.table.app'), cell: call => call.app || '—' },
+    // Dropped on a phone, where each call is a card: noise there (QoS opens from the status too).
+    { key: 'app', header: t('callLog.table.app'), hideOnMobile: true, cell: call => call.app || '—' },
     {
       key: 'direction', header: t('fields.direction'),
       cell: call => <CallDirectionBadge call={call} />,
@@ -1012,7 +1013,7 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
       ),
     },
     {
-      key: 'qos', header: t('callLog.table.qos'),
+      key: 'qos', header: t('callLog.table.qos'), hideOnMobile: true,
       cell: call => hasQos(call) ? (
         <button
           type="button"

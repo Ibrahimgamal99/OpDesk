@@ -268,7 +268,11 @@ function App({ onLogout }: AppProps) {
     return () => mq.removeEventListener('change', onChange);
   }, []);
   const [dateRange, setDateRange] = useRollingDateRange('30d');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // A tablet starts on the collapsed rail: the full sidebar took a quarter of an 820px screen
+  // and pushed wide tables out of view. The button still expands it.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 769px) and (max-width: 1199px)').matches,
+  );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [floatingPhoneOpen, setFloatingPhoneOpen] = useState(false);
   /** User form preserved when switching to Groups to create a new group (no API call). */

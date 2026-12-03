@@ -47,6 +47,8 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
   const { t } = useTranslation();
   const countInternal = useCountInternal();
   const layout = useLayout('overview');
+  // A phone cannot spare 180px for the DID labels beside their bars.
+  const narrow = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
   const { data, loading, error } = useAnalyticsFetch(
     async () => {
       const params = buildDateParams(dateRange.from, dateRange.to);
@@ -332,7 +334,7 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
                   <BarChart data={didRows} layout="vertical" margin={{ top: 4, right: 24, bottom: 0, left: 8 }}>
                     <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
                     <XAxis type="number" tick={axisTick} axisLine={false} tickLine={false} allowDecimals={false} />
-                    <YAxis type="category" dataKey="label" tick={axisTick} width={180} axisLine={false} tickLine={false} />
+                    <YAxis type="category" dataKey="label" tick={axisTick} width={narrow ? 110 : 180} axisLine={false} tickLine={false} />
                     <ChartTooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--bg-tertiary)' }} />
                     <Legend wrapperStyle={{ fontSize: 'var(--text-xs)', paddingTop: 8 }} iconType="circle" iconSize={8} />
                     <Bar dataKey="answered" name={t('metrics.answered')} stackId="did" fill="var(--chart-inbound)" barSize={16} />
