@@ -7369,3 +7369,211 @@ a.btn { text-decoration: none; }
 
 /* Wide enough for "1.25×", so the row does not shift as the speed changes. */
 .ui-playback-speed { min-width: 6ch; justify-content: center; font-size: var(--text-xs); }
+
+/* Call quality window (CallQosReport): the Agent - PBX - Customer path and the per-leg table. */
+/* ─── Call quality report (CallQosReport.tsx) ─── */
+.cl-qr {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.cl-qr-verdict {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2h);
+  padding: var(--space-2h) var(--space-3);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+}
+
+.cl-qr-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.cl-qr-verdict.is-good { color: var(--accent-success); background: color-mix(in srgb, var(--accent-success) 12%, transparent); }
+
+.cl-qr-verdict.is-fair { color: var(--accent-warning); background: color-mix(in srgb, var(--accent-warning) 12%, transparent); }
+
+.cl-qr-verdict.is-poor { color: var(--accent-danger); background: color-mix(in srgb, var(--accent-danger) 12%, transparent); }
+
+/* Agent | lanes | PBX | lanes | Customer */
+.cl-qr-path {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1h);
+}
+
+/* Older calls: Call | lanes | PBX */
+.cl-qr-path.is-single {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+/* The arrow is a glyph: mirrored in RTL by .u-flip-rtl, which needs a box to transform. */
+.cl-qr-arrow {
+  display: inline-block;
+}
+
+.cl-qr-node { white-space: normal; padding: var(--space-1) var(--space-1h); }
+
+.cl-qr-node small { display: none; }
+
+.cl-qr-lane { overflow-wrap: anywhere; padding-block: var(--space-1); }
+
+.cl-qr-node {
+  border: 1.5px solid var(--text-secondary);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1h) var(--space-2);
+  font-weight: 600;
+  font-size: var(--text-md);
+  text-align: center;
+  white-space: nowrap;
+  background: var(--bg-card);
+}
+
+.cl-qr-node small {
+  display: block;
+  font-weight: 400;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.cl-qr-seg {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.cl-qr-lane {
+  min-height: 24px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1h);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--bg-secondary);
+}
+
+.cl-qr-lane.is-good { color: var(--accent-success); background: color-mix(in srgb, var(--accent-success) 12%, transparent); }
+
+.cl-qr-lane.is-fair { color: var(--accent-warning); background: color-mix(in srgb, var(--accent-warning) 12%, transparent); }
+
+.cl-qr-lane.is-poor { color: var(--accent-danger); background: color-mix(in srgb, var(--accent-danger) 12%, transparent); }
+
+.cl-qr-legend {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.cl-qr-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-base);
+}
+
+.cl-qr-meta dt { color: var(--text-muted); font-weight: 600; }
+
+.cl-qr-meta dd { margin: 0; font-weight: 600; }
+
+.cl-qr-table {
+  overflow-x: auto;
+}
+
+.cl-qr-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-qr-table th,
+.cl-qr-table td {
+  padding: var(--space-1h) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.cl-qr-table thead th { color: var(--text-muted); font-weight: 600; }
+
+.cl-qr-table tbody th { font-weight: 500; color: var(--text-secondary); }
+
+.cl-qr-table td { font-weight: 600; }
+
+.cl-qr-table .cl-qr-group { vertical-align: top; white-space: normal; color: var(--text-primary); font-weight: 600; }
+
+/* The call quality report above ends in a divider; the first block after it (or one that
+   opens the flush body when there is no report) gets the same top inset as the report. */
+.cl-qr + .cl-qos-block,
+.cl-qos-block:first-child {
+  padding-top: var(--space-5);
+}
+
+.cl-qr,
+  .cl-qos-block {
+    padding-inline: var(--space-4);
+  }
+
+@container (max-width: 28rem) {
+  .cl-qr-node { white-space: normal; padding: var(--space-1) var(--space-1h); }
+  .cl-qr-node small { display: none; }
+  .cl-qr-lane { overflow-wrap: anywhere; padding-block: var(--space-1); }
+}
+
+@media (max-width: 768px) {
+
+  /* .cl-pagination's stacked mobile layout now lives with .ui-pagination. */
+
+  .cl-qos-modal {
+    max-width: 95vw;
+  }
+
+  .cl-qr,
+  .cl-qos-block {
+    padding-inline: var(--space-4);
+  }
+
+  .cl-qos-dev-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cl-qos-block .ui-stat-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* In a stacked card the player is the value beside its label: it takes the room
+     that is left and shrinks with it, rather than holding a width the card lacks. */
+  .cl-audio-player {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .cl-audio-time {
+    min-width: 0;
+  }
+
+  /* The file name is on the button's title and in the dialog it opens. */
+  .cl-audio-filename {
+    display: none;
+  }
+}

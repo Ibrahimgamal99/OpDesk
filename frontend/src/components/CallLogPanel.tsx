@@ -4,16 +4,17 @@ import {
   ArrowUpDown, Phone, Download, Play, Pause,
   Loader2, BarChart3, Route,
   PhoneIncoming, PhoneOutgoing, ListOrdered, PhoneCall, Share2, PhoneOff, PhoneMissed,
-  Activity, History, ArrowLeftRight, ArrowUpRight, ArrowDownLeft, Gauge, RefreshCw,
+  Activity, History, ArrowLeftRight, Gauge, RefreshCw,
   Ear, Mic, MicOff, Users, Music, Clock, Copy, Check, Lock, ListTree, FileDown,
-  Star, CheckCircle2, AlertTriangle, XCircle, type LucideIcon,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   Modal, Dropdown, SearchInput, Alert, Pagination, Page, Toolbar, Table, EmptyState,
   Badge, Loading, PlaybackSpeed, type Column, type DropdownOption,
 } from './ui';
-import type { CallLogRecord, QoSData, CallJourneyEvent } from '../types';
-import { parseAsteriskQos } from '../lib/asteriskQos';
+import type { CallLogRecord, CallJourneyEvent } from '../types';
+import { buildQosReport, parseAsteriskQos } from '../lib/asteriskQos';
+import { CallQosReport } from './CallQosReport';
 import { fetchWithAuth, getUser, RecordingFetchError } from '../auth';
 import { downloadRecordingUrl, useRecordingLink } from '../hooks/useRecordingLink';
 import { downloadWithAuth } from '../lib/download';
@@ -82,66 +83,10 @@ function formatCallDate(dateStr: string, t: TFunction): { date: string; time: st
   return { date: dateLabel, time: timeLabel };
 }
 
-// Normalize MES to ensure it's within 0-100 range
-function normalizeMesTo100(mes: number | null): number | null {
-  if (mes === null) return null;
-  return Math.max(0, Math.min(100, mes));
-}
-
-/** A QoS figure's verdict. Painted with the matching `u-fg-*` utility, never an inline colour. */
-type Quality = 'success' | 'warning' | 'danger' | 'muted';
-
-function getMesLabel(mes: number | null, t: TFunction): { Icon: LucideIcon | null; label: string; quality: Quality } {
-  const normalized = normalizeMesTo100(mes);
-  if (normalized === null) return { Icon: null, label: t('callLog.na'), quality: 'muted' };
-  if (normalized >= 80) return { Icon: Star, label: t('callLog.audioQuality.excellent'), quality: 'success' };
-  if (normalized >= 72) return { Icon: CheckCircle2, label: t('callLog.audioQuality.good'), quality: 'success' };
-  if (normalized >= 60) return { Icon: AlertTriangle, label: t('callLog.audioQuality.fair'), quality: 'warning' };
-  return { Icon: XCircle, label: t('callLog.audioQuality.poor'), quality: 'danger' };
-}
-
-function getJitterQuality(jitter: number | null): Quality {
-  if (jitter === null) return 'muted';
-  if (jitter < 20) return 'success';
-  if (jitter < 50) return 'warning';
-  return 'danger';
-}
-
-function getLossQuality(loss: number | null): Quality {
-  if (loss === null) return 'muted';
-  if (loss < 1) return 'success';
-  if (loss < 5) return 'warning';
-  return 'danger';
-}
-
-function getOverallScore(qos: QoSData, t: TFunction): { label: string; quality: Quality; color: string } {
-  const scores: number[] = [];
-  const rxNormalized = normalizeMesTo100(qos.rxMes);
-  const txNormalized = normalizeMesTo100(qos.txMes);
-  if (rxNormalized !== null) scores.push(rxNormalized);
-  if (txNormalized !== null) scores.push(txNormalized);
-  if (scores.length === 0) return { label: t('callLog.na'), quality: 'muted', color: 'var(--text-muted)' };
-  const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
-  if (avg >= 80) return { label: t('callLog.score.high'), quality: 'success', color: 'var(--accent-success)' };
-  if (avg >= 60) return { label: t('callLog.score.medium'), quality: 'warning', color: 'var(--accent-warning)' };
-  return { label: t('callLog.score.low'), quality: 'danger', color: 'var(--accent-danger)' };
-}
-
-function getAudioSummary(qos: QoSData, t: TFunction): string {
-  const describe = (mes: number | null, directionKey: 'incoming' | 'outgoing') => {
-    const normalized = normalizeMesTo100(mes);
-    if (normalized === null) return '';
-    const direction = t(`callLog.direction.${directionKey}`);
-    if (normalized >= 80) return t('callLog.audioDesc.perfect', { direction });
-    if (normalized >= 72) return t('callLog.audioDesc.veryGood', { direction });
-    if (normalized >= 60) return t('callLog.audioDesc.fair', { direction });
-    return t('callLog.audioDesc.poor', { direction });
-  };
-  const parts = [describe(qos.rxMes, 'incoming'), describe(qos.txMes, 'outgoing')].filter(Boolean);
-  return parts.join('; ') || t('callLog.audioDesc.noData');
-}
-
 const ITEMS_PER_PAGE = 25;
+
+/** The call has quality figures: per leg, or the CDR's one leg. */
+const hasQos = (call: CallLogRecord): boolean => !!call.qos_legs?.length || !!parseAsteriskQos(call.QoS);
 
 /** A call party: the number, and the contact name as one truncated secondary line. */
 function PartyCell({ number, name }: { number: string; name: string | null }) {
@@ -423,24 +368,15 @@ export function AudioPlayer({ recordingPath, recordingFile, onVadClick }: AudioP
 // QOS Modal Component
 // ---------------------------------------------------------------------------
 interface QoSModalProps {
-  qos: QoSData;
   call: CallLogRecord;
   onClose: () => void;
 }
 
-function QoSModal({ qos, call, onClose }: QoSModalProps) {
+function QoSModal({ call, onClose }: QoSModalProps) {
   const { t } = useTranslation();
-  const overall = getOverallScore(qos, t);
-  const txMesInfo = getMesLabel(qos.txMes, t);
-  const rxMesInfo = getMesLabel(qos.rxMes, t);
-
-  const directions = [
-    { key: 'tx', title: t('callLog.qos.audioFromSystem'), Icon: ArrowUpRight,
-      mes: qos.txMes, info: txMesInfo, jitter: qos.txJitterMs, loss: qos.txLossPct, lost: qos.txLostPackets, packets: qos.txPackets },
-    { key: 'rx', title: t('callLog.qos.audioToSystem'), Icon: ArrowDownLeft,
-      mes: qos.rxMes, info: rxMesInfo, jitter: qos.rxJitterMs, loss: qos.rxLossPct, lost: qos.rxLostPackets, packets: qos.rxPackets },
-  ];
-
+  // Per-leg figures (agent and carrier apart) when the call has them, else the CDR's one leg.
+  const report = buildQosReport(call);
+  const talk = Number(call.talk);
   return (
     <Modal
       open
@@ -451,76 +387,17 @@ function QoSModal({ qos, call, onClose }: QoSModalProps) {
       className="cl-qos-modal"
       footer={<button type="button" className="btn" onClick={onClose}>{t('common.close')}</button>}
     >
-      <div className="cl-qos-body">
-        {/* Hero: overall score, participants, plain-language summary */}
-        <div className="cl-qos-hero" style={{ '--qos-accent': overall.color } as React.CSSProperties}>
-          <div className="cl-qos-hero-top">
-            <div className="cl-qos-hero-score">
-              <span className="cl-qos-hero-label">{t('callLog.qos.overallScore')}</span>
-              <span className={`cl-qos-hero-value u-fg-${overall.quality}`}>{overall.label}</span>
-            </div>
-            <div className="cl-qos-participants">
-              <span className="cl-qos-badge agent">{call.extension || t('fields.agent')}</span>
-              <ArrowLeftRight size={14} className="cl-qos-arrow" />
-              <span className="cl-qos-badge customer">
-                {qos.caller || call.phone_number || t('callLog.qos.customer')}
-              </span>
-            </div>
-          </div>
-          <p className="cl-qos-text">{getAudioSummary(qos, t)}</p>
-        </div>
-
-        {/* Per-direction audio quality cards */}
-        <div className="cl-qos-cards">
-          {directions.map(d => {
-            const norm = normalizeMesTo100(d.mes);
-            return (
-              <div className="cl-qos-card" key={d.key}>
-                <div className="cl-qos-card-head">
-                  <d.Icon size={14} />
-                  <span>{d.title}</span>
-                </div>
-                <div className="cl-qos-card-score">
-                  {d.mes !== null ? (<>
-                    {d.info.Icon && <d.info.Icon size={14} className={`u-fg-${d.info.quality}`} aria-hidden />}
-                    <span className={`cl-qos-card-num u-fg-${d.info.quality}`}>{norm?.toFixed(1) ?? '—'}</span>
-                    <span className={`cl-qos-card-qual u-fg-${d.info.quality}`}>{d.info.label}</span>
-                  </>) : <span className="cl-qos-card-num">—</span>}
-                </div>
-                <div className="cl-qos-card-metrics">
-                  <div className="cl-qos-mrow">
-                    <span className="cl-qos-mlabel">{t('callLog.qos.jitter')}</span>
-                    <span className={`cl-qos-mval u-fg-${getJitterQuality(d.jitter)}`}>
-                      {d.jitter !== null ? `${d.jitter.toFixed(1)} ms` : '—'}
-                    </span>
-                  </div>
-                  <div className="cl-qos-mrow">
-                    <span className="cl-qos-mlabel">{t('callLog.qos.dataLoss')}</span>
-                    <span className={`cl-qos-mval u-fg-${getLossQuality(d.loss)}`}>
-                      {d.lost !== null
-                        ? d.loss !== null
-                          ? t('callLog.qos.packetsPct', { count: d.lost, pct: d.loss.toFixed(1) })
-                          : t('callLog.qos.packets', { count: d.lost })
-                        : '—'}
-                    </span>
-                  </div>
-                  <div className="cl-qos-mrow">
-                    <span className="cl-qos-mlabel">{t('callLog.qos.totalPackets')}</span>
-                    <span className="cl-qos-mval">{d.packets ?? '—'}</span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Round-trip time */}
-        <div className="cl-qos-net">
-          <Gauge size={15} />
-          <span className="cl-qos-net-label">{t('callLog.qos.rtt')}</span>
-          <span className="cl-qos-net-value">{qos.rttMs !== null ? `${Math.round(qos.rttMs)} ms` : '—'}</span>
-        </div>
-      </div>
+      {report ? (
+        <CallQosReport
+          report={report}
+          extension={call.extension || null}
+          agentName={call.agent_name || null}
+          customerNumber={call.phone_number || null}
+          talkSeconds={Number.isFinite(talk) ? talk : null}
+        />
+      ) : (
+        <p className="u-fg-muted">{t('callLog.qr.notRecorded')}</p>
+      )}
     </Modal>
   );
 }
@@ -898,7 +775,7 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
   const setStack = (next: (string | null)[]) => setPagesAt({ key: filterKey, stack: next });
 
   // QOS modal
-  const [qosModal, setQosModal] = useState<{ qos: QoSData; call: CallLogRecord } | null>(null);
+  const [qosModal, setQosModal] = useState<{ call: CallLogRecord } | null>(null);
   // Call Journey modal
   const { journey: journeyModal, loadingLinkedid: journeyLoadingLinkedid, open: handleOpenJourney, close: closeJourney } = useCallJourney();
   // CSV export
@@ -993,8 +870,7 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
   };
 
   const handleOpenQos = (call: CallLogRecord) => {
-    const qos = parseAsteriskQos(call.QoS);
-    if (qos) setQosModal({ qos, call });
+    if (hasQos(call)) setQosModal({ call });
   };
 
   /**
@@ -1059,7 +935,7 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
       key: 'status', header: t('common.status'),
       cell: call => {
         const endedBy = endedByLabel(t, call.ended_by, call.ended_by_agent);
-        const badge = call.status === 'ANSWERED' && parseAsteriskQos(call.QoS) ? (
+        const badge = call.status === 'ANSWERED' && hasQos(call) ? (
           <button type="button" className="cl-status-qos" onClick={() => handleOpenQos(call)} title={t('callLog.viewQoS')}>
             <CallStatusBadge status={call.status} />
           </button>
@@ -1137,7 +1013,7 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
     },
     {
       key: 'qos', header: t('callLog.table.qos'),
-      cell: call => parseAsteriskQos(call.QoS) ? (
+      cell: call => hasQos(call) ? (
         <button
           type="button"
           className="btn btn-ghost btn-sm btn-icon"
@@ -1306,7 +1182,6 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
       {/* ui/Modal portals to <body> itself. */}
       {qosModal && (
         <QoSModal
-          qos={qosModal.qos}
           call={qosModal.call}
           onClose={() => setQosModal(null)}
         />
