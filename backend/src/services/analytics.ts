@@ -187,6 +187,16 @@ export const AGENT_EXT_EXPR = "SUBSTRING_INDEX(SUBSTRING_INDEX(last_leg.dstchann
 // dst is the queue's own extension, so the guard is a numeric destination.
 export const REAL_QUEUE_LEG_SQL = "AND {leg}.dst REGEXP '^[0-9]+$'";
 
+/**
+ * A leg that entered a queue: Queue() ran on it, or it hung up in FreePBX's queue context
+ * before Queue() started -- during the queue's greeting. That caller entered the queue, so
+ * every queue figure counts them as offered and abandoned; reading lastapp alone dropped them.
+ */
+export function queueLegSql(leg = ''): string {
+  const p = leg ? `${leg}.` : '';
+  return `(${p}lastapp = 'Queue' OR ${p}dcontext = 'ext-queues')`;
+}
+
 /** The `AND ...` fragment that keeps a queue query to real inbound queue calls. */
 export function realQueueCond(leg = 'first_leg'): string {
   return REAL_QUEUE_LEG_SQL.split('{leg}').join(leg);
@@ -476,7 +486,7 @@ export function queueCdrSql(extraSql = ''): string {
             ) x ON c.linkedid = x.linkedid AND c.sequence = x.max_seq
         ) last_leg ON first_leg.linkedid = last_leg.linkedid
     WHERE
-        first_leg.lastapp = 'Queue'
+        ${queueLegSql('first_leg')}
         ${realQueueCond()}
         AND first_leg.calldate >= ?
         AND first_leg.calldate < DATE_ADD(?, INTERVAL 1 DAY)
@@ -523,9 +533,9 @@ export function allCdrSql(extraSql = ''): string {
         ${LAST_LEG_BILLSEC_SQL}         AS billsec,
         ${LAST_LEG_DISPOSITION_SQL}     AS disposition,
         GREATEST(CASE
-            WHEN first_leg.lastapp = 'Queue' AND ${ANSWERED_SQL}
+            WHEN ${queueLegSql('first_leg')} AND ${ANSWERED_SQL}
             THEN first_leg.duration - last_leg.billsec
-            WHEN first_leg.lastapp = 'Queue'
+            WHEN ${queueLegSql('first_leg')}
             THEN first_leg.duration
             ELSE 0
         END, 0)                         AS wait_secs,
@@ -958,7 +968,7 @@ export async function computeFcr(
          FROM cdr
         WHERE calldate >= ?
           AND calldate < ?
-          AND lastapp = 'Queue'
+          AND ${queueLegSql()}
           ${realQueueCond('cdr')}
           ${queueCond}
         ORDER BY calldate`,
@@ -1648,7 +1658,7 @@ export async function computeHourlyHeatmap(
                     GROUP BY linkedid
                 ) x ON c.linkedid=x.linkedid AND c.sequence=x.max_seq
             ) last_leg ON first_leg.linkedid=last_leg.linkedid
-        WHERE first_leg.lastapp='Queue'
+        WHERE ${queueLegSql('first_leg')}
           ${realQueueCond()}
           AND first_leg.calldate >= ?
           AND first_leg.calldate < DATE_ADD(?, INTERVAL 1 DAY)
@@ -1980,7 +1990,7 @@ export async function refreshHourlyBucket(
                 GROUP BY linkedid
               ) x ON c.linkedid=x.linkedid AND c.sequence=x.ms
              ) last_leg ON first_leg.linkedid=last_leg.linkedid
-        WHERE first_leg.lastapp='Queue'
+        WHERE ${queueLegSql('first_leg')}
           ${realQueueCond()}
           AND first_leg.calldate >= ?
           AND first_leg.calldate < ?

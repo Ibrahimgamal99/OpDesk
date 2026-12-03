@@ -605,7 +605,7 @@ export async function getCallLogFromDb(opts: CallLogQuery = {}): Promise<Row[]> 
                        COUNT(*) AS total_legs,
                        MAX(DATE_ADD(calldate, INTERVAL duration SECOND)) AS ended_at,
                        MAX(CASE WHEN billsec > 0 AND dstchannel <> '' AND disposition = 'ANSWERED' THEN 1 ELSE 0 END) AS party_answered,
-                       SUM(CASE WHEN lastapp = 'Queue' THEN 1 ELSE 0 END) AS queue_legs
+                       SUM(CASE WHEN lastapp = 'Queue' OR dcontext = 'ext-queues' THEN 1 ELSE 0 END) AS queue_legs
                 FROM cdr
                 ${subWhere}
                 GROUP BY linkedid
