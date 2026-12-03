@@ -1154,7 +1154,10 @@
     "allStatuses": "جميع الحالات",
     "inCall": "في مكالمة",
     "latency": "زمن الاستجابة",
-    "account": "الحساب"
+    "account": "الحساب",
+    "chart": "رسم بياني",
+    "table": "جدول",
+    "viewAs": "عرض {{name}} كـ"
   },
   "analytics": {
     "subtitle": "مؤشرات أداء مركز الاتصال",
@@ -1215,7 +1218,8 @@
       "detailTitle": "تفاصيل قائمة الانتظار",
       "allQueues": "كل قوائم الانتظار",
       "waitTitle": "كم انتظر المتصلون",
-      "heatmapCell": "{{day}} {{hour}}: {{count}} مكالمة ({{abandoned}} متخلى عنها)"
+      "heatmapCell": "{{day}} {{hour}}: {{count}} مكالمة ({{abandoned}} متخلى عنها)",
+      "waited": "مدة الانتظار"
     },
     "agents": {
       "rank": "#",
@@ -1901,7 +1905,9 @@
     "password": "كلمة المرور",
     "fullName": "الاسم الكامل",
     "role": "الدور",
-    "phoneNumber": "رقم الهاتف"
+    "phoneNumber": "رقم الهاتف",
+    "date": "التاريخ",
+    "hour": "الساعة"
   },
   "direction": {
     "inbound": "واردة",

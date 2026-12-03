@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, Legend, LabelList, ResponsiveContainer,
 } from 'recharts';
@@ -278,7 +279,10 @@ export function AnalyticsQueues({ dateRange }: Props) {
             />
           }
         >
-          <div className="an-chart-wrap" dir="ltr">
+          <ChartOrTable
+              id="queues.compare"
+              label={compare.label}
+              chart={<div className="an-chart-wrap" dir="ltr">
             <ResponsiveContainer width="100%" height={Math.max(120, 32 + compareRows.length * 36)}>
               <BarChart data={compareRows} layout="vertical" margin={{ top: 4, right: 56, bottom: 0, left: 8 }}>
                 <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
@@ -294,7 +298,11 @@ export function AnalyticsQueues({ dateRange }: Props) {
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
-          </div>
+          </div>}
+              rows={compareRows}
+              rowKey={(r) => String(r.name)}
+              columns={seriesColumns<(typeof compareRows)[number]>({ key: 'name', header: t('analytics.queues.queue') }, [{ key: 'value', header: compare.label, value: (r) => r.value, format: fmtCompare }])}
+            />
         </Card>
       )}
 
@@ -320,7 +328,10 @@ export function AnalyticsQueues({ dateRange }: Props) {
       >
         <div className="u-col u-gap-4">
           {days.length > 1 && (
-            <div className="an-chart-wrap" dir="ltr">
+            <ChartOrTable
+              id="queues.byDay"
+              label={t('analytics.queues.detailTitle', 'Queue detail')}
+              chart={<div className="an-chart-wrap" dir="ltr">
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={days} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
@@ -333,7 +344,11 @@ export function AnalyticsQueues({ dateRange }: Props) {
                        radius={[4, 4, 0, 0]} {...seg} />
                 </BarChart>
               </ResponsiveContainer>
-            </div>
+            </div>}
+              rows={days}
+              rowKey={(r) => String(r.label)}
+              columns={seriesColumns<(typeof days)[number]>({ key: 'label', header: t('fields.date', 'Date') }, [{ key: 'answered', header: t('metrics.answered'), value: (r) => r.answered }, { key: 'abandoned', header: t('metrics.abandoned'), value: (r) => r.abandoned }])}
+            />
           )}
 
           {waits.some((w) => w.answered + w.abandoned > 0) && (
@@ -344,7 +359,10 @@ export function AnalyticsQueues({ dateRange }: Props) {
                 <Tooltip {...kpiTip(t, 'analytics.tip.queues.wait', t('analytics.queues.waitTitle', 'How long callers waited'), undefined,
                   { text: 'Calls by how long the caller waited in the queue: the answered ones, and the ones who gave up.' })} />
               </div>
-              <div className="an-chart-wrap" dir="ltr">
+              <ChartOrTable
+              id="queues.wait"
+              label={t('analytics.queues.waitTitle', 'How long callers waited')}
+              chart={<div className="an-chart-wrap" dir="ltr">
                 <ResponsiveContainer width="100%" height={220}>
                   <BarChart data={waits} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                     <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
@@ -357,7 +375,11 @@ export function AnalyticsQueues({ dateRange }: Props) {
                          radius={[4, 4, 0, 0]} {...seg} />
                   </BarChart>
                 </ResponsiveContainer>
-              </div>
+              </div>}
+              rows={waits}
+              rowKey={(r) => String(r.label)}
+              columns={seriesColumns<(typeof waits)[number]>({ key: 'label', header: t('analytics.queues.waited', 'Waited') }, [{ key: 'answered', header: t('metrics.answered'), value: (r) => r.answered }, { key: 'abandoned', header: t('metrics.abandoned'), value: (r) => r.abandoned }])}
+            />
             </div>
           )}
 

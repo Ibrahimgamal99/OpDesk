@@ -1,3 +1,4 @@
+import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import { useTranslation } from 'react-i18next';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, Legend, ResponsiveContainer,
@@ -238,7 +239,10 @@ export function AnalyticsOverview({ dateRange }: Props) {
                   kpiTip(t, 'analytics.tip.overview.byDirection', t('analytics.overview.byDirection', 'Calls by direction'), undefined,
                     { text: 'Inbound, outbound and internal calls per day.' }))}
                 description={period}>
-            <div className="an-chart-wrap" dir="ltr">
+            <ChartOrTable
+              id="overview.byDirection"
+              label={t('analytics.overview.byDirection', 'Calls by direction')}
+              chart={<div className="an-chart-wrap" dir="ltr">
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={byDay} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
@@ -251,14 +255,21 @@ export function AnalyticsOverview({ dateRange }: Props) {
                   <Bar dataKey="internal" name={internal} stackId="d" fill="var(--text-muted)" radius={top} {...seg} />
                 </BarChart>
               </ResponsiveContainer>
-            </div>
+            </div>}
+              rows={byDay}
+              rowKey={(r) => String(r.date)}
+              columns={seriesColumns<(typeof byDay)[number]>({ key: 'date', header: t('fields.date', 'Date') }, [{ key: 'inbound', header: inbound, value: (r) => r.inbound }, { key: 'outbound', header: outbound, value: (r) => r.outbound }, { key: 'internal', header: internal, value: (r) => r.internal }])}
+            />
           </Card>
           <Card icon={PhoneIncoming}
                 title={chartTitle(t('analytics.overview.inboundOutcomes', 'Inbound outcomes'),
                   kpiTip(t, 'analytics.tip.overview.inboundOutcomes', t('analytics.overview.inboundOutcomes', 'Inbound outcomes'), undefined,
                     { text: 'Inbound calls per day: answered, and the ones nobody answered.' }))}
                 description={period}>
-            <div className="an-chart-wrap" dir="ltr">
+            <ChartOrTable
+              id="overview.inboundOutcomes"
+              label={t('analytics.overview.inboundOutcomes', 'Inbound outcomes')}
+              chart={<div className="an-chart-wrap" dir="ltr">
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={byDay} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
@@ -270,7 +281,11 @@ export function AnalyticsOverview({ dateRange }: Props) {
                   <Bar dataKey="abandoned" name={t('analytics.kpi.unansweredCalls', 'Unanswered')} stackId="o" fill="var(--accent-danger)" radius={top} {...seg} />
                 </BarChart>
               </ResponsiveContainer>
-            </div>
+            </div>}
+              rows={byDay}
+              rowKey={(r) => String(r.date)}
+              columns={seriesColumns<(typeof byDay)[number]>({ key: 'date', header: t('fields.date', 'Date') }, [{ key: 'answered', header: t('metrics.answered'), value: (r) => r.answered }, { key: 'abandoned', header: t('analytics.kpi.unansweredCalls', 'Unanswered'), value: (r) => r.abandoned }])}
+            />
           </Card>
         </div>
       )}
@@ -281,7 +296,10 @@ export function AnalyticsOverview({ dateRange }: Props) {
                 kpiTip(t, 'analytics.tip.overview.byHour', t('analytics.overview.byHour', 'Calls by hour of day'), undefined,
                   { text: 'Every call in the period by the hour it started, inbound, outbound and internal: the busiest hours of the day.' }))}
               description={period}>
-          <div className="an-chart-wrap" dir="ltr">
+          <ChartOrTable
+              id="overview.byHour"
+              label={t('analytics.overview.byHour', 'Calls by hour of day')}
+              chart={<div className="an-chart-wrap" dir="ltr">
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={byHour} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
@@ -294,7 +312,11 @@ export function AnalyticsOverview({ dateRange }: Props) {
                 <Bar dataKey="internal" name={internal} stackId="h" fill="var(--text-muted)" radius={top} {...seg} />
               </BarChart>
             </ResponsiveContainer>
-          </div>
+          </div>}
+              rows={byHour}
+              rowKey={(r) => String(r.label)}
+              columns={seriesColumns<(typeof byHour)[number]>({ key: 'label', header: t('fields.hour', 'Hour') }, [{ key: 'inbound', header: inbound, value: (r) => r.inbound }, { key: 'outbound', header: outbound, value: (r) => r.outbound }, { key: 'internal', header: internal, value: (r) => r.internal }])}
+            />
         </Card>
       )}
     </div>

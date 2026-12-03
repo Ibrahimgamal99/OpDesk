@@ -1151,7 +1151,10 @@
     "allStatuses": "All statuses",
     "inCall": "In call",
     "latency": "Latency",
-    "account": "Account"
+    "account": "Account",
+    "chart": "Chart",
+    "table": "Table",
+    "viewAs": "Show {{name}} as"
   },
   "analytics": {
     "subtitle": "Call center performance metrics",
@@ -1212,7 +1215,8 @@
       "offered": "Offered",
       "detailTitle": "Queue detail",
       "allQueues": "All queues",
-      "waitTitle": "How long callers waited"
+      "waitTitle": "How long callers waited",
+      "waited": "Waited"
     },
     "agents": {
       "rank": "#",
@@ -1955,7 +1959,9 @@
     "password": "Password",
     "fullName": "Full name",
     "role": "Role",
-    "phoneNumber": "Phone number"
+    "phoneNumber": "Phone number",
+    "date": "Date",
+    "hour": "Hour"
   },
   "direction": {
     "inbound": "Inbound",

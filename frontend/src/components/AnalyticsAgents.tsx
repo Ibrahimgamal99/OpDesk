@@ -13,6 +13,7 @@ import {
 import { Alert, Badge, Card, Dropdown, EmptyState, Tooltip } from './ui';
 import { AnalyticsExportButton } from './AnalyticsExport';
 import { AgentCallsModal } from './AgentCallsModal';
+import { ChartOrTable, seriesColumns } from './ChartOrTable';
 
 type SortKey = 'rank' | 'agent_name' | 'total_calls' | 'answered_calls' | 'inbound_calls' | 'outbound_calls'
   | 'internal_calls' | 'missed_calls' | 'aht_secs' | 'sla_contribution_pct';
@@ -311,7 +312,10 @@ export function AnalyticsAgents({ dateRange }: Props) {
           {compareRows.length === 0 ? (
             <EmptyState size="sm" icon={BarChart3} title={t('analytics.empty', 'No data for this period')} />
           ) : (
-            <div className="an-chart-wrap" dir="ltr">
+            <ChartOrTable
+              id="agents.compare"
+              label={compare.label}
+              chart={<div className="an-chart-wrap" dir="ltr">
               <ResponsiveContainer width="100%" height={Math.max(120, 32 + compareRows.length * 36)}>
                 <BarChart data={compareRows} layout="vertical" margin={{ top: 4, right: 72, bottom: 0, left: 8 }}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
@@ -328,7 +332,11 @@ export function AnalyticsAgents({ dateRange }: Props) {
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
-            </div>
+            </div>}
+              rows={compareRows}
+              rowKey={(r) => String(r.name)}
+              columns={seriesColumns<(typeof compareRows)[number]>({ key: 'name', header: t('fields.agent') }, [{ key: 'value', header: compare.label, value: (r) => r.value, format: fmtCompare }])}
+            />
           )}
         </Card>
       )}
