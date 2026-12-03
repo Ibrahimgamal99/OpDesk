@@ -421,6 +421,18 @@ export async function getAgentNames(): Promise<Record<string, string>> {
   try {
     const out: Record<string, string> = {};
     for (const r of await query('SELECT extension, name FROM agents')) out[r.extension] = r.name;
+    // Adding an agent to a group stores the extension itself as a placeholder name until the
+    // next extension sync: the PBX's own name wins over a missing or placeholder one, so a
+    // report never reads "202" where FreePBX says "Omar Hassan".
+    let pbx: Record<string, string> = {};
+    try {
+      pbx = (await dbm.getExtensionNamesFromDb()) ?? {};
+    } catch (e) {
+      log.debug('analytics: PBX extension names unavailable: %s', e);
+    }
+    for (const [ext, name] of Object.entries(pbx)) {
+      if (name && name !== ext && (!out[ext] || out[ext] === ext)) out[ext] = name;
+    }
     return out;
   } catch (e) {
     log.warning('analytics: error loading agent names: %s', e);
@@ -1079,6 +1091,8 @@ export async function periodCallLogRows(
     dateFrom,
     dateTo,
     allowedExtensions: allowedAgents != null ? [...allowedAgents] : null,
+    // A supervisor's queues: their abandoned calls reached no agent, yet are theirs to see.
+    allowedQueues: allowedAgents != null && allowedQueues != null ? [...allowedQueues] : null,
     enrich: false,
     outcomes,
   });
@@ -1635,7 +1649,10 @@ export async function computeAgentCalls(
     if (agentStatus === ANSWERED) {
       sum.answered += 1;
       sum.talk_secs += intOr0(dget(r, 'talk', null));
-    } else if (agentStatus === MISSED) {
+    } else if (agentStatus === MISSED || direction === 'IN') {
+      // Every inbound call this agent did not talk on is a miss, whatever it ended as (rang
+      // out, busy, the caller gave up): the same count as Agent Performance's Missed. The row
+      // keeps its exact status. not_connected is for calls the agent placed.
       sum.missed += 1;
     } else {
       sum.not_connected += 1;
@@ -1988,7 +2005,8 @@ export async function computeVolumeSeries(
       }
       if (answered) s.in_answered += 1;
       else s.in_abandoned += 1;
-      const did = sget(r, 'did');
+      // sgetOr, not sget: a call with no DID has did null, which sget spells "None".
+      const did = sgetOr(r, 'did');
       if (did) {
         const d = byDid.get(did) ?? { calls: 0, answered: 0 };
         d.calls += 1;

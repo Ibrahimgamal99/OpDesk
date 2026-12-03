@@ -17,7 +17,7 @@ import { Controller, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { getLogger } from '../../core/logger';
 import { dateIso } from '../../core/py';
-import { assertCallVisible, historyExtensions, isUnrestricted, type ScopeLike } from '../../core/scope';
+import { assertCallVisible, historyExtensions, historyQueues, isUnrestricted, type ScopeLike } from '../../core/scope';
 import * as dbm from '../../db/db-manager';
 import { LimitValueError, ReportQueryTimeoutError } from '../../db/db-manager';
 import type { Row } from '../../db/pool';
@@ -213,6 +213,7 @@ export class CallHistoryController {
         dateFrom,
         dateTo,
         allowedExtensions: historyExtensions(p),
+        allowedQueues: historyQueues(p),
         search,
         excludeSupervision: !includeSupervision,
         supervision: !agentView,
@@ -246,6 +247,7 @@ export class CallHistoryController {
     const filters = qFilters(q);
     if (!date && !dateFrom && !dateTo && !search) dateFrom = defaultDateFrom();
     const allowedExtensions = historyExtensions(p);
+    const allowedQueues = historyQueues(p);
 
     let rows: Row[];
     try {
@@ -255,6 +257,7 @@ export class CallHistoryController {
         dateFrom,
         dateTo,
         allowedExtensions,
+        allowedQueues,
         search,
         excludeSupervision: !includeSupervision,
         enrich: false,

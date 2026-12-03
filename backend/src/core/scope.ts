@@ -110,6 +110,15 @@ export function assertCallVisible(p: ScopeLike, legs: Row[]): void {
   for (const leg of legs || []) {
     for (const ext of legExtensions(leg)) if (set.has(ext)) return;
   }
+  // A call that entered one of the supervisor's queues is theirs, answered or not (an
+  // abandoned caller reached no agent): the same rule as the Call History list.
+  const queues = new Set(historyQueues(p) ?? []);
+  if (queues.size) {
+    for (const leg of legs || []) {
+      const inQueue = String(leg.lastapp ?? '') === 'Queue' || String(leg.dcontext ?? '') === 'ext-queues';
+      if (inQueue && queues.has(String(leg.dst ?? ''))) return;
+    }
+  }
   throw new HttpError(403, 'Not allowed to view this call');
 }
 

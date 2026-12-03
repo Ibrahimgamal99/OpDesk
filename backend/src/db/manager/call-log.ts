@@ -322,7 +322,7 @@ export async function getCallLegs(
   opts: { linkedid?: string | null; uniqueid?: string | null; recordingfile?: string | null } = {},
 ): Promise<Row[]> {
   // lastapp: a ChanSpy leg is supervision, which the controller hides from agents.
-  const cols = 'linkedid, uniqueid, src, dst, channel, dstchannel, lastapp';
+  const cols = 'linkedid, uniqueid, src, dst, channel, dstchannel, lastapp, dcontext';
   try {
     let lid: string | null = null;
     if (truthy(opts.linkedid) && pyStr(opts.linkedid).trim()) {
@@ -359,6 +359,13 @@ export interface CallLogQuery {
   dateFrom?: string | null;
   dateTo?: string | null;
   allowedExtensions?: SqlValue[] | null;
+  /**
+   * With allowedExtensions: queues whose calls are also in scope, whoever (if anyone) took
+   * them. A supervisor runs their queues: a caller who gave up in one never reached an agent,
+   * so the extension scope alone dropped every abandoned call from their Call History and
+   * reports while the Dashboard counted it. null / [] = none (agents).
+   */
+  allowedQueues?: SqlValue[] | null;
   search?: string | null;
   /** Leave out supervision calls (ChanSpy legs): what an agent's history never shows. */
   excludeSupervision?: boolean;
@@ -422,10 +429,27 @@ async function callLogFilter(opts: CallLogQuery): Promise<CallLogFilter> {
   const dateFrom = opts.dateFrom ?? null;
   const dateTo = opts.dateTo ?? null;
   const allowedExtensions = opts.allowedExtensions ?? null;
+  const allowedQueues = allowedExtensions !== null ? (opts.allowedQueues ?? []).map((q) => pyStr(q)).filter(Boolean) : [];
   const search = truthy(opts.search) ? pyStr(opts.search).trim() : '';
   const out: CallLogFilter = { none: false, subWhere: '', subParams: [], conditions: [], params: [] };
+  // The scope as one condition on a linkedid: a leg of an allowed extension, or the call
+  // entered an allowed queue (lastapp Queue, or hung up in the queue's greeting).
+  const scopeSql = (): [string, Params] => {
+    const parts: string[] = [];
+    const params: Params = [];
+    if (allowedExtensions && allowedExtensions.length) {
+      const [extSql, extParams] = cdrExtensionMatch(allowedExtensions);
+      parts.push(extSql);
+      params.push(...extParams);
+    }
+    if (allowedQueues.length) {
+      parts.push(`(dst IN (${placeholders(allowedQueues.length)}) AND (lastapp = 'Queue' OR dcontext = 'ext-queues'))`);
+      params.push(...allowedQueues);
+    }
+    return [parts.length > 1 ? '(' + parts.join(' OR ') + ')' : parts[0], params];
+  };
 
-  if (allowedExtensions !== null && !allowedExtensions.length) {
+  if (allowedExtensions !== null && !allowedExtensions.length && !allowedQueues.length) {
     out.none = true;
     return out;
   }
@@ -451,7 +475,7 @@ async function callLogFilter(opts: CallLogQuery): Promise<CallLogFilter> {
     const scanConds = [...subConds, searchSql];
     const scanParams: Params = [...subParams, ...searchParams];
     if (allowedExtensions !== null) {
-      const [extSql, extParams] = cdrExtensionMatch(allowedExtensions);
+      const [extSql, extParams] = scopeSql();
       scanConds.push('linkedid IN (SELECT linkedid FROM cdr WHERE ' + extSql + ')');
       scanParams.push(...extParams);
     }
@@ -493,7 +517,7 @@ async function callLogFilter(opts: CallLogQuery): Promise<CallLogFilter> {
   // outbound, the `dstchannel` inbound/queue -- and usually on an intermediate leg (queue
   // answer, transfer), so every leg is scanned and collapsed via linkedid.
   if (allowedExtensions !== null) {
-    const [extSql, extParams] = cdrExtensionMatch(allowedExtensions);
+    const [extSql, extParams] = scopeSql();
     out.conditions.push('first_leg.linkedid IN (SELECT linkedid FROM cdr WHERE ' + extSql + ')');
     out.params.push(...extParams);
   }
