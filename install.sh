@@ -258,9 +258,11 @@ upstream opdesk_app { server 127.0.0.1:$PORT; keepalive 32; }
 # over, and pooled sockets go stale across an Asterisk reload (spurious 400s).
 upstream opdesk_asterisk_ws { server 127.0.0.1:$ASTERISK_HTTP_PORT; }
 
+# An empty Connection header (not "close") on plain requests, so opdesk_app's keepalive pool is
+# actually reused; an upgrade still asks for one.
 map \$http_upgrade \$opdesk_connection_upgrade {
     default upgrade;
-    ''      close;
+    ''      "";
 }
 
 # SIP over WebSocket (Sec-WebSocket-Protocol: sip) on / or /ws goes to Asterisk; everything else
@@ -282,6 +284,12 @@ $http2_on
     ssl_ciphers         HIGH:!aNULL:!MD5;
     ssl_session_cache   shared:opdesk_ssl:10m;
     ssl_session_timeout 10m;
+
+    # A WebSocket upgrade (/ws, /sip-ws) is HTTP/1.1 and carries every cookie of the host in one
+    # header line, whatever the port: big cookies from another app on this host or domain would
+    # pass the default 8k buffer and fail the handshake with "400 Request Header Or Cookie Too
+    # Large" before any location runs (live panels stuck, softphone never registers).
+    large_client_header_buffers 4 32k;
 
     # Plain directives are inherited by every location below.
     proxy_http_version 1.1;
