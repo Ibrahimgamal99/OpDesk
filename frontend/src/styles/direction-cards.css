@@ -131,6 +131,15 @@
   gap: var(--space-3);
 }
 .dcard--stat { gap: var(--space-2); padding: var(--space-3h) var(--space-4); }
+/* Two tiles a row on a phone: one a row made the headline figures a long scroll. */
+@media (max-width: 640px) {
+  .dstats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .dcard--stat { padding: var(--space-3); }
+  .dcard--stat .dcard-stat-value { font-size: var(--text-xl); }
+  .dcard--stat .dcard-title { font-size: var(--text-sm); }
+  /* No lone tile with a hole beside it: an odd last one takes the whole row. */
+  .dstats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 .dcard--stat .dcard-icon { inline-size: 30px; block-size: 30px; }
 /* A stat title wraps instead of ellipsing: six cards share a row (Queue service), so a
    longer label ("Recovered callers", most non-English labels) was cut mid-word. */

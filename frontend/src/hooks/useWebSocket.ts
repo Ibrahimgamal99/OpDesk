@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import i18n from '../i18n';
 import type { AppState, WebSocketMessage, ActionMessage } from '../types';
 
 const RECONNECT_DELAY = 3000;
@@ -94,7 +95,7 @@ export function useWebSocket(token: string | null, options: UseWebSocketOptions 
         ws.send(JSON.stringify({ token }));
         console.log('WebSocket connected');
         setConnected(true);
-        addNotification('Connected to server');
+        addNotification(i18n.t('ws.connected', 'Connected to server'));
       };
 
       ws.onmessage = (event) => {
@@ -170,7 +171,7 @@ export function useWebSocket(token: string | null, options: UseWebSocketOptions 
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(action));
     } else {
-      addNotification('Not connected to server');
+      addNotification(i18n.t('ws.notConnected', 'Not connected to server'));
     }
   }, [addNotification]);
 

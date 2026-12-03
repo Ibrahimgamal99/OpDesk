@@ -1454,7 +1454,7 @@ select.form-input option:checked {
 .notifications {
   position: fixed;
   bottom: calc(20px + 58px + 12px + env(safe-area-inset-bottom, 0px));
-  right: clamp(16px, 4vw, 28px);
+  inset-inline-end: clamp(16px, 4vw, 28px);
   top: auto;
   display: flex;
   flex-direction: column;
@@ -1607,11 +1607,12 @@ select.form-input option:checked {
     padding: 12px;
   }
   
+  /* On a phone the toast sits under the header: at the bottom it covered the page's last
+     rows and stood beside the softphone button. */
   .notifications {
-    bottom: calc(20px + 58px + 12px + env(safe-area-inset-bottom, 0px));
-    right: 12px;
-    left: 12px;
-    top: auto;
+    top: calc(var(--header-height) + 8px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    inset-inline: 12px;
   }
   
   .notification {
@@ -4908,7 +4909,9 @@ select.form-input option:checked {
 .ui-table-wrap--framed {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  overflow: hidden;
+  /* Scrolls, never clips: a table wider than its frame (a tablet) kept its last columns
+     out of reach. The radius still clips the corners. */
+  overflow: auto;
 }
 
 .ui-table {
@@ -5017,9 +5020,15 @@ select.form-input option:checked {
 
   .ui-table td {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-3);
+    /* The label takes the start (margin-inline-end: auto below) and every piece of the
+       value stays together at the end: with space-between a two-part value ("Ahmed
+       (0100...)") was spread across the row. A long value wraps under its label. */
+    justify-content: flex-end;
+    column-gap: var(--space-1h);
+    row-gap: var(--space-1);
+    overflow-wrap: anywhere;
     padding: var(--space-1) 0;
     border-bottom: none;
     /* Cell alignment is a column-layout decision; in a card the value always
@@ -5030,6 +5039,8 @@ select.form-input option:checked {
   .ui-table td[data-label]::before {
     content: attr(data-label);
     flex-shrink: 0;
+    margin-inline-end: auto;
+    padding-inline-end: var(--space-3);
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
     text-transform: uppercase;
@@ -7586,3 +7597,7 @@ a.btn { text-decoration: none; }
 }
 .dcard-link:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .dcard-link:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+
+/* Arabic letters join: letter-spacing (the uppercase kicker labels' tracking) pulls them
+   apart into separate glyphs. Right-to-left text never gets any. */
+[dir='rtl'] *, [dir='rtl'] *::before, [dir='rtl'] *::after { letter-spacing: normal !important; }
