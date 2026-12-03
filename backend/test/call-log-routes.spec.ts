@@ -16,6 +16,7 @@ jest.mock('../src/db/db-manager', () => ({
   getCallNotificationsFromDb: jest.fn(async () => []),
   getCallNotificationsCountFromDb: jest.fn(async () => 0),
   LimitValueError: class LimitValueError extends Error {},
+  ReportQueryTimeoutError: class ReportQueryTimeoutError extends Error {},
   getCallNotificationById: jest.fn(async () => null),
   updateCallNotificationStatus: jest.fn(async () => true),
   getRecordingsFromDb: jest.fn(async () => ({ items: [], next_cursor: null })),
