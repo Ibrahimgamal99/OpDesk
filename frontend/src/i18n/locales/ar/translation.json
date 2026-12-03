@@ -272,7 +272,8 @@
       "audioScore": "تقييم الصوت (MES)",
       "rtt": "زمن الرحلة ذهاباً وإياباً (RTT)",
       "packets": "{{count}} حزمة",
-      "customer": "العميل"
+      "customer": "العميل",
+      "packetsPct": "{{count}} حزمة ({{pct}}%)"
     },
     "journey": {
       "title": "مسار المكالمة",

@@ -278,7 +278,8 @@
       "audioScore": "Audio score (MES)",
       "rtt": "RTT (round trip time)",
       "packets": "{{count}} packets",
-      "customer": "Customer"
+      "customer": "Customer",
+      "packetsPct": "{{count}} packets ({{pct}}%)"
     },
     "journey": {
       "title": "Call journey",

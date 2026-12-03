@@ -13,6 +13,7 @@ import {
   Badge, Loading, PlaybackSpeed, type Column, type DropdownOption,
 } from './ui';
 import type { CallLogRecord, QoSData, CallJourneyEvent } from '../types';
+import { parseAsteriskQos } from '../lib/asteriskQos';
 import { fetchWithAuth, getUser, RecordingFetchError } from '../auth';
 import { downloadRecordingUrl, useRecordingLink } from '../hooks/useRecordingLink';
 import { downloadWithAuth } from '../lib/download';
@@ -81,38 +82,6 @@ function formatCallDate(dateStr: string, t: TFunction): { date: string; time: st
   return { date: dateLabel, time: timeLabel };
 }
 
-function parseQoS(raw: string | null): QoSData | null {
-  if (!raw || !raw.startsWith('QoS:')) return null;
-  try {
-    // Format: QoS:ssrc=..;themssrc=..;lp=..;rxjitter=..;rxcount=..;txjitter=..;txcount=..;rlp=..;rtt=..;rxmes=..;txmes=..,Caller:1234
-    const parts = raw.split(',');
-    const qosPart = parts[0].replace('QoS:', '');
-    const callerPart = parts.find(p => p.startsWith('Caller:'));
-
-    const metrics: Record<string, string> = {};
-    qosPart.split(';').forEach(pair => {
-      const [k, v] = pair.split('=');
-      if (k && v !== undefined) metrics[k.trim()] = v.trim();
-    });
-
-    return {
-      rxJitter: metrics.rxjitter ? parseFloat(metrics.rxjitter) : null,
-      txJitter: metrics.txjitter ? parseFloat(metrics.txjitter) : null,
-      rxPackets: metrics.rxcount ? parseInt(metrics.rxcount) : null,
-      txPackets: metrics.txcount ? parseInt(metrics.txcount) : null,
-      rxLoss: metrics.rlp ? parseFloat(metrics.rlp) : (metrics.lp ? parseFloat(metrics.lp) : null),
-      txLoss: metrics.lp ? parseFloat(metrics.lp) : null,
-      rxMes: metrics.rxmes ? parseFloat(metrics.rxmes) : null,
-      txMes: metrics.txmes ? parseFloat(metrics.txmes) : null,
-      rtt: metrics.rtt ? parseFloat(metrics.rtt) : null,
-      caller: callerPart ? callerPart.replace('Caller:', '').trim() : null,
-      raw,
-    };
-  } catch {
-    return null;
-  }
-}
-
 // Normalize MES to ensure it's within 0-100 range
 function normalizeMesTo100(mes: number | null): number | null {
   if (mes === null) return null;
@@ -143,11 +112,6 @@ function getLossQuality(loss: number | null): Quality {
   if (loss < 1) return 'success';
   if (loss < 5) return 'warning';
   return 'danger';
-}
-
-function calculateLostPackets(lossPercent: number | null, totalPackets: number | null): number | null {
-  if (lossPercent === null || totalPackets === null) return null;
-  return Math.round((lossPercent / 100) * totalPackets);
 }
 
 function getOverallScore(qos: QoSData, t: TFunction): { label: string; quality: Quality; color: string } {
@@ -472,9 +436,9 @@ function QoSModal({ qos, call, onClose }: QoSModalProps) {
 
   const directions = [
     { key: 'tx', title: t('callLog.qos.audioFromSystem'), Icon: ArrowUpRight,
-      mes: qos.txMes, info: txMesInfo, jitter: qos.txJitter, loss: qos.txLoss, packets: qos.txPackets },
+      mes: qos.txMes, info: txMesInfo, jitter: qos.txJitterMs, loss: qos.txLossPct, lost: qos.txLostPackets, packets: qos.txPackets },
     { key: 'rx', title: t('callLog.qos.audioToSystem'), Icon: ArrowDownLeft,
-      mes: qos.rxMes, info: rxMesInfo, jitter: qos.rxJitter, loss: qos.rxLoss, packets: qos.rxPackets },
+      mes: qos.rxMes, info: rxMesInfo, jitter: qos.rxJitterMs, loss: qos.rxLossPct, lost: qos.rxLostPackets, packets: qos.rxPackets },
   ];
 
   return (
@@ -510,7 +474,6 @@ function QoSModal({ qos, call, onClose }: QoSModalProps) {
         <div className="cl-qos-cards">
           {directions.map(d => {
             const norm = normalizeMesTo100(d.mes);
-            const lost = calculateLostPackets(d.loss, d.packets);
             return (
               <div className="cl-qos-card" key={d.key}>
                 <div className="cl-qos-card-head">
@@ -528,13 +491,17 @@ function QoSModal({ qos, call, onClose }: QoSModalProps) {
                   <div className="cl-qos-mrow">
                     <span className="cl-qos-mlabel">{t('callLog.qos.jitter')}</span>
                     <span className={`cl-qos-mval u-fg-${getJitterQuality(d.jitter)}`}>
-                      {d.jitter !== null ? `${d.jitter.toFixed(2)} ms` : '—'}
+                      {d.jitter !== null ? `${d.jitter.toFixed(1)} ms` : '—'}
                     </span>
                   </div>
                   <div className="cl-qos-mrow">
                     <span className="cl-qos-mlabel">{t('callLog.qos.dataLoss')}</span>
                     <span className={`cl-qos-mval u-fg-${getLossQuality(d.loss)}`}>
-                      {lost !== null ? t('callLog.qos.packets', { count: lost }) : '—'}
+                      {d.lost !== null
+                        ? d.loss !== null
+                          ? t('callLog.qos.packetsPct', { count: d.lost, pct: d.loss.toFixed(1) })
+                          : t('callLog.qos.packets', { count: d.lost })
+                        : '—'}
                     </span>
                   </div>
                   <div className="cl-qos-mrow">
@@ -551,7 +518,7 @@ function QoSModal({ qos, call, onClose }: QoSModalProps) {
         <div className="cl-qos-net">
           <Gauge size={15} />
           <span className="cl-qos-net-label">{t('callLog.qos.rtt')}</span>
-          <span className="cl-qos-net-value">{qos.rtt !== null ? `${qos.rtt.toFixed(2)} ms` : '—'}</span>
+          <span className="cl-qos-net-value">{qos.rttMs !== null ? `${Math.round(qos.rttMs)} ms` : '—'}</span>
         </div>
       </div>
     </Modal>
@@ -1026,7 +993,7 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
   };
 
   const handleOpenQos = (call: CallLogRecord) => {
-    const qos = parseQoS(call.QoS);
+    const qos = parseAsteriskQos(call.QoS);
     if (qos) setQosModal({ qos, call });
   };
 
@@ -1092,7 +1059,7 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
       key: 'status', header: t('common.status'),
       cell: call => {
         const endedBy = endedByLabel(t, call.ended_by, call.ended_by_agent);
-        const badge = call.status === 'ANSWERED' && parseQoS(call.QoS) ? (
+        const badge = call.status === 'ANSWERED' && parseAsteriskQos(call.QoS) ? (
           <button type="button" className="cl-status-qos" onClick={() => handleOpenQos(call)} title={t('callLog.viewQoS')}>
             <CallStatusBadge status={call.status} />
           </button>
@@ -1170,7 +1137,7 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
     },
     {
       key: 'qos', header: t('callLog.table.qos'),
-      cell: call => parseQoS(call.QoS) ? (
+      cell: call => parseAsteriskQos(call.QoS) ? (
         <button
           type="button"
           className="btn btn-ghost btn-sm btn-icon"

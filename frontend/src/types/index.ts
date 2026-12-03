@@ -314,17 +314,23 @@ export interface CallJourneyEvent {
 }
 
 export interface QoSData {
-  // Parsed QoS metrics
-  rxJitter: number | null;
-  txJitter: number | null;
+  // Asterisk RTPAUDIOQOS, parsed by lib/asteriskQos.ts into explicit units.
+  // rx = audio Asterisk received, tx = audio Asterisk sent.
+  rxJitterMs: number | null;
+  txJitterMs: number | null;
   rxPackets: number | null;
   txPackets: number | null;
-  rxLoss: number | null;
-  txLoss: number | null;
+  rxLostPackets: number | null;
+  txLostPackets: number | null;
+  rxLossPct: number | null;
+  txLossPct: number | null;
+  /** Media Experience Score 0-100; null when Asterisk never measured it. */
   rxMes: number | null;
   txMes: number | null;
-  rtt: number | null;
+  rttMs: number | null;
   caller: string | null;
+  /** The call's codec, when the qos-handler saved one (Codec: in the userfield). */
+  codec: string | null;
   raw: string;
 }
 
