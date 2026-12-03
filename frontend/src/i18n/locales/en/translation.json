@@ -1277,7 +1277,9 @@
       "queueService": "Queue service",
       "viaQueue": "Queue",
       "direct": "Direct",
-      "byHour": "Calls by hour of day"
+      "byHour": "Calls by hour of day",
+      "byDid": "Inbound calls by DID",
+      "did": "DID"
     },
     "tip": {
       "agents": {
@@ -1339,6 +1341,9 @@
         },
         "byHour": {
           "text": "Every call in the period by the hour it started — inbound, outbound and internal: the busiest hours of the day."
+        },
+        "byDid": {
+          "text": "Inbound calls per number the caller dialled, with the inbound route name the PBX gives it: which lines bring the calls."
         }
       },
       "queues": {

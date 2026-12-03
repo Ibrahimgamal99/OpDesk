@@ -18,6 +18,7 @@ jest.mock('../src/db/db-manager', () => ({
   setSetting: jest.fn(),
   pruneStaleDeviceTokens: jest.fn(async () => 0),
   pruneWebhookDeliveries: jest.fn(async () => 0),
+  getDidNames: jest.fn(async () => ({ '0225550100': 'Sales line' })),
 }));
 jest.mock('../src/services/call-log', () => ({
   callLog: jest.fn(),
@@ -403,6 +404,22 @@ describe('agent performance', () => {
 });
 
 describe('volume series', () => {
+  test('inbound calls per DID, most first, named by their inbound route', async () => {
+    settings();
+    mocked(callLog).mockResolvedValue([
+      call({ did: '0225550100' }),
+      call({ did: '0225550100', status: 'MISSED', disposition: 'NO ANSWER', talk: 0 }),
+      call({ did: '0225550199' }),
+      call({ call_type: 'OUT', did: null }),
+      call({}),
+    ]);
+    const { by_did } = await A.computeVolumeSeries('2026-10-01', '2026-10-07');
+    expect(by_did).toEqual([
+      { did: '0225550100', name: 'Sales line', calls: 2, answered: 1 },
+      { did: '0225550199', name: null, calls: 1, answered: 1 },
+    ]);
+  });
+
   test('one row per day, no gaps; internal and per-person counts; the hourly series sums to it', async () => {
     settings();
     mocked(callLog).mockResolvedValue([

@@ -54,7 +54,7 @@ const sharedPredicate = (sql: string): string => {
 describe('getCallLogFromDb', () => {
   it('keeps the outcome leg channel apart and takes the recording from any leg', async () => {
     await getCallLogFromDb({ dateFrom: '2026-10-01', dateTo: '2026-10-17', limit: 100 });
-    const [sql, params, target] = q.mock.calls[0];
+    const [sql, params, target] = q.mock.calls.at(-1)!;
     expect(target).toBe('cdr');
     expect(sql).toContain('last_leg.channel       AS last_channel');
     expect(sql).not.toMatch(/last_leg\.channel\s+AS channel\b/);

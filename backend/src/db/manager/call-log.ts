@@ -554,6 +554,9 @@ export async function getCallLogFromDb(opts: CallLogQuery = {}): Promise<Row[]> 
     const f = await callLogFilter(opts);
     if (f.none) return [];
     const subWhere = f.subWhere;
+    // The DID the caller dialled, from whichever leg carries it (FreePBX sets CDR(did) on the
+    // inbound leg). Only where the CDR has the column: older schemas (Issabel) may not.
+    const hasDid = await cdrHasColumn('did');
 
     let sql = `
             SELECT
@@ -578,6 +581,7 @@ export async function getCallLogFromDb(opts: CallLogQuery = {}): Promise<Row[]> 
                 leg_count.total_legs AS call_journey_count,
                 leg_count.party_answered,
                 leg_count.queue_legs,
+                ${hasDid ? 'leg_count.did,' : ''}
                 CASE
                     WHEN first_leg.dcontext LIKE '%queue%' THEN 'queue'
                     WHEN first_leg.dcontext LIKE '%ivr%'   THEN 'ivr'
@@ -606,6 +610,7 @@ export async function getCallLogFromDb(opts: CallLogQuery = {}): Promise<Row[]> 
                        MAX(DATE_ADD(calldate, INTERVAL duration SECOND)) AS ended_at,
                        MAX(CASE WHEN billsec > 0 AND dstchannel <> '' AND disposition = 'ANSWERED' THEN 1 ELSE 0 END) AS party_answered,
                        SUM(CASE WHEN lastapp = 'Queue' OR dcontext = 'ext-queues' THEN 1 ELSE 0 END) AS queue_legs
+                       ${hasDid ? ", MAX(NULLIF(did, '')) AS did" : ''}
                 FROM cdr
                 ${subWhere}
                 GROUP BY linkedid
@@ -654,6 +659,31 @@ export async function getCallLogFromDb(opts: CallLogQuery = {}): Promise<Row[]> 
     log.warning('⚠️  Database error getting call log: %s', e);
   }
   return data;
+}
+
+const cdrColumns = new Map<string, Promise<boolean>>();
+
+/** Whether asteriskcdrdb.cdr has `column` (asked once per process; a failed read asks again). */
+export function cdrHasColumn(column: string): Promise<boolean> {
+  let hit = cdrColumns.get(column);
+  if (!hit) {
+    hit = (async () => {
+      try {
+        const rows = await query(
+          "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cdr' AND COLUMN_NAME = ?",
+          [column],
+          'cdr',
+        );
+        return rows.length > 0;
+      } catch (e) {
+        log.debug('cdr column check (%s) failed: %s', column, e);
+        cdrColumns.delete(column);
+        return false;
+      }
+    })();
+    cdrColumns.set(column, hit);
+  }
+  return hit;
 }
 
 /** Cached: '' or the SET STATEMENT prefix, once the server has been asked. */

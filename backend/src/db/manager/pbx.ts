@@ -738,3 +738,25 @@ export async function setExtensionWebrtc(extension: string, enabled: boolean, pb
   }
   return true;
 }
+
+/**
+ * The names of the PBX's inbound routes by DID (FreePBX `incoming`: extension = the DID,
+ * description = the route's name). {} when the table is not there (Issabel) or unreadable:
+ * a DID then shows as its number.
+ */
+export async function getDidNames(): Promise<Record<string, string>> {
+  try {
+    const rows = await query("SELECT extension, description FROM incoming WHERE extension <> ''", [], 'pbx');
+    const out: Record<string, string> = {};
+    for (const r of rows) {
+      const did = String(r.extension ?? '').trim();
+      const name = String(r.description ?? '').trim();
+      if (did && name && !out[did]) out[did] = name;
+    }
+    return out;
+  } catch (e) {
+    log.debug('DID names unavailable: %s', e);
+    return {};
+  }
+}
+

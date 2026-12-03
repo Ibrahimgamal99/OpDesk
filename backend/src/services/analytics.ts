@@ -1930,9 +1930,11 @@ export async function computeVolumeSeries(
   dateTo: string | null | undefined,
   allowedQueues: Scope = null,
   allowedAgents: Scope = null,
-): Promise<{ trend: Row[]; hourly: HourVolume[] }> {
+): Promise<{ trend: Row[]; hourly: HourVolume[]; by_did: DidVolume[] }> {
   const [df, dt] = defaultDates(dateFrom, dateTo);
   const allRows = await periodCallLogRows(df, dt, allowedQueues, allowedAgents);
+  // Inbound calls per number dialled (the CDR's DID), most calls first.
+  const byDid = new Map<string, { calls: number; answered: number }>();
 
   interface DayStats {
     in_total: number; in_answered: number; in_abandoned: number;
@@ -1966,6 +1968,13 @@ export async function computeVolumeSeries(
       }
       if (answered) s.in_answered += 1;
       else s.in_abandoned += 1;
+      const did = sget(r, 'did');
+      if (did) {
+        const d = byDid.get(did) ?? { calls: 0, answered: 0 };
+        d.calls += 1;
+        if (answered) d.answered += 1;
+        byDid.set(did, d);
+      }
     } else if (callType === 'OUT') {
       s.out_total += 1;
       if (h) h.outbound += 1;
@@ -1993,7 +2002,20 @@ export async function computeVolumeSeries(
       customers_answered: s?.people_answered.size ?? 0,
     });
   }
-  return { trend, hourly };
+  const didNames = byDid.size ? await dbm.getDidNames() : {};
+  const by_did: DidVolume[] = [...byDid.entries()]
+    .map(([did, d]) => ({ did, name: didNames[did] ?? null, calls: d.calls, answered: d.answered }))
+    .sort((a, b) => b.calls - a.calls || a.did.localeCompare(b.did));
+  return { trend, hourly, by_did };
+}
+
+/** Inbound calls to one dialled number (DID) in the period. */
+export interface DidVolume {
+  did: string;
+  /** The inbound route's name in the PBX, when it has one. */
+  name: string | null;
+  calls: number;
+  answered: number;
 }
 
 /** The daily trend alone (computeVolumeSeries without the hourly series). */

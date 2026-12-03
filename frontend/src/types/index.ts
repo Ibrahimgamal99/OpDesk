@@ -742,3 +742,13 @@ export interface CallNotification {
   /** A call status (components/callStatus.ts); anything else passes through raw. */
   reason: string | null;
 }
+
+/** GET /api/analytics/trend by_did: inbound calls to one dialled number in the period. */
+export interface DidVolume {
+  did: string;
+  /** The inbound route's name in the PBX, when it has one. */
+  name: string | null;
+  calls: number;
+  answered: number;
+}
+

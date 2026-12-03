@@ -7,7 +7,7 @@ import {
   BarChart3, Clock, Gauge, Headset, Hourglass, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, RefreshCcw, Undo2,
 } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
-import type { ExecutiveKPIResponse, HourVolume, VolumeTrendPoint } from '../types';
+import type { DidVolume, ExecutiveKPIResponse, HourVolume, VolumeTrendPoint } from '../types';
 import {
   fmtSecs, fmtPct, buildDateParams, analyticsGet, useAnalyticsFetch, kpiTip, metricTips, rangeLabel,
   slaVerdict, abandonVerdict, fcrVerdict, perPersonRateVerdict,
@@ -42,15 +42,16 @@ export function AnalyticsOverview({ dateRange }: Props) {
       const params = buildDateParams(dateRange.from, dateRange.to);
       const [kpis, trendResp] = await Promise.all([
         analyticsGet<ExecutiveKPIResponse>(`/api/analytics/overview?${params}`),
-        analyticsGet<{ trend: VolumeTrendPoint[]; hourly?: HourVolume[] }>(`/api/analytics/trend?${params}`),
+        analyticsGet<{ trend: VolumeTrendPoint[]; hourly?: HourVolume[]; by_did?: DidVolume[] }>(`/api/analytics/trend?${params}`),
       ]);
-      return { kpis, trend: trendResp.trend || [], hourly: trendResp.hourly || [] };
+      return { kpis, trend: trendResp.trend || [], hourly: trendResp.hourly || [], byDid: trendResp.by_did || [] };
     },
     [dateRange],
   );
   const kpis = data?.kpis ?? null;
   const trend = data?.trend ?? [];
   const hourly = data?.hourly ?? [];
+  const byDid = data?.byDid ?? [];
 
   if (loading) {
     return (
@@ -193,6 +194,12 @@ export function AnalyticsOverview({ dateRange }: Props) {
   const daily = byDay.length > 1;           // one day has no trend to draw
   const byHour = hourly.map((h) => ({ ...h, label: `${String(h.hour).padStart(2, '0')}:00` }));
   const hasHours = byHour.some((h) => h.inbound + h.outbound + h.internal > 0);
+  // Inbound calls per number dialled; the route's name where the PBX gives one.
+  const didRows = byDid.map((d) => ({
+    ...d,
+    label: d.name ? `${d.name} (${d.did})` : d.did,
+    unanswered: d.calls - d.answered,
+  }));
 
   const tooltipStyle = {
     background: 'var(--bg-card)',
@@ -288,6 +295,41 @@ export function AnalyticsOverview({ dateRange }: Props) {
             />
           </Card>
         </div>
+      )}
+
+      {didRows.length > 0 && (
+        <Card icon={PhoneIncoming}
+              title={chartTitle(t('analytics.overview.byDid', 'Inbound calls by DID'),
+                kpiTip(t, 'analytics.tip.overview.byDid', t('analytics.overview.byDid', 'Inbound calls by DID'), undefined,
+                  { text: 'Inbound calls per number the caller dialled, with the inbound route name the PBX gives it: which lines bring the calls.' }))}
+              description={period}>
+          <ChartOrTable
+            id="overview.byDid"
+            label={t('analytics.overview.byDid', 'Inbound calls by DID')}
+            chart={
+              <div className="an-chart-wrap" dir="ltr">
+                <ResponsiveContainer width="100%" height={Math.max(120, 32 + didRows.length * 32)}>
+                  <BarChart data={didRows} layout="vertical" margin={{ top: 4, right: 24, bottom: 0, left: 8 }}>
+                    <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
+                    <XAxis type="number" tick={axisTick} axisLine={false} tickLine={false} allowDecimals={false} />
+                    <YAxis type="category" dataKey="label" tick={axisTick} width={180} axisLine={false} tickLine={false} />
+                    <ChartTooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--bg-tertiary)' }} />
+                    <Legend wrapperStyle={{ fontSize: 'var(--text-xs)', paddingTop: 8 }} iconType="circle" iconSize={8} />
+                    <Bar dataKey="answered" name={t('metrics.answered')} stackId="did" fill="var(--chart-inbound)" barSize={16} />
+                    <Bar dataKey="unanswered" name={t('analytics.kpi.unansweredCalls', 'Unanswered')} stackId="did" fill="var(--accent-danger)" radius={[0, 4, 4, 0]} barSize={16} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            }
+            rows={didRows}
+            rowKey={(r) => r.did}
+            columns={seriesColumns<(typeof didRows)[number]>({ key: 'label', header: t('analytics.overview.did', 'DID') }, [
+              { key: 'calls', header: t('analytics.queues.total'), value: (r) => r.calls },
+              { key: 'answered', header: t('metrics.answered'), value: (r) => r.answered },
+              { key: 'unanswered', header: t('analytics.kpi.unansweredCalls', 'Unanswered'), value: (r) => r.unanswered },
+            ])}
+          />
+        </Card>
       )}
 
       {hasHours && (
