@@ -1279,6 +1279,14 @@ export class AMIExtensionsMonitor {
       const cause = dget(hangupEvent, 'Cause', '');
       const dialStatus = dget(callInfo, 'dialstatus', '');
 
+      // A supervisor's listen / whisper / barge leg (originated with a 'spy-' Linkedid) is not a
+      // call: no customer and no outcome, and the call log already folds it into the monitored
+      // call's journey. Pushed anyway, it reached the webhooks as "1009 -> 1011".
+      if (pyStr(hangupEvent['Linkedid'] || callInfo['linkedid'] || '').startsWith('spy-')) {
+        log.info(`⏸️ Skipping CRM send for ${pyStr(ext)}: supervision leg, not a call`);
+        return;
+      }
+
       if (!queue) queue = callInfo['queue'] || null;
       // The queue's own extension: push from the agent's perspective instead.
       if (queue && ext === queue) {
@@ -2002,7 +2010,13 @@ export class AMIExtensionsMonitor {
 
     if (ext) {
       const info = this.callInfo(ext);
-      if (meaningful(callerid)) info['callerid'] = callerid;
+      // An extension's own leg changing its caller ID to another number is the outbound route
+      // writing the number the trunk will send (1059 becomes 4550), not somebody calling 1059:
+      // the incoming party never arrives as CallerIDNum on the called endpoint's own channel.
+      // Kept, the CRM push read it as the incoming caller and reported the outbound call as
+      // inbound "4550 -> 1059".
+      const ownLegRewrite = /^(PJSIP|SIP)\//.test(ch) && extFromChannel(ch) === ext && callerid !== ext;
+      if (meaningful(callerid) && !ownLegRewrite) info['callerid'] = callerid;
       // CallerID *name* for the CRM push (Asterisk often sends "<unknown>").
       const cidName = (p['CallerIDName'] || '').trim();
       if (cidName && cidName !== '<unknown>' && cidName !== 'unknown') info['callerid_name'] = cidName;
