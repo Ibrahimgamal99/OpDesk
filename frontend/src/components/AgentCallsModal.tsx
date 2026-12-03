@@ -33,6 +33,34 @@ interface Props {
  * who took it.
  */
 export function AgentCallsModal({ agent, name, dateRange, onClose }: Props) {
+  const { t } = useTranslation();
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      width="xl"
+      className="an-tl-modal"
+      icon={<Users size={16} />}
+      title={name && name !== agent ? `${name} · ${agent}` : agent}
+      headerAside={
+        <span className="an-tl-period">
+          {dateRange.from === dateRange.to
+            ? dateRange.from
+            : t('agent.timeline.period', '{{from}} to {{to}}', { from: dateRange.from, to: dateRange.to })}
+        </span>
+      }
+      footer={<button type="button" className="btn" onClick={onClose}>{t('common.close', 'Close')}</button>}
+    >
+      <AgentCallsView agent={agent} dateRange={dateRange} />
+    </Modal>
+  );
+}
+
+/**
+ * The calls themselves: the split by direction and the paged list behind it. `mine` reads the
+ * signed-in user's own calls (My Performance), which needs no analytics access.
+ */
+export function AgentCallsView({ agent, dateRange, mine = false }: { agent: string; dateRange: DateRange; mine?: boolean }) {
   const { t, i18n } = useTranslation();
   const [direction, setDirection] = useState<Direction | ''>('');
   const [status, setStatus] = useState('');
@@ -41,14 +69,14 @@ export function AgentCallsModal({ agent, name, dateRange, onClose }: Props) {
   const { data, loading, error } = useAnalyticsFetch<AgentCallsResponse>(
     () => {
       const params = buildDateParams(dateRange.from, dateRange.to);
-      params.set('agent', agent);
+      if (!mine) params.set('agent', agent);
       if (direction) params.set('direction', direction);
       if (status) params.set('status', status);
       params.set('page', String(page));
       params.set('page_size', String(PAGE_SIZE));
-      return analyticsGet<AgentCallsResponse>(`/api/analytics/agent-calls?${params}`);
+      return analyticsGet<AgentCallsResponse>(`/api/analytics/${mine ? 'my-calls' : 'agent-calls'}?${params}`);
     },
-    [agent, dateRange, direction, status, page],
+    [agent, mine, dateRange, direction, status, page],
   );
 
   const directions = data?.directions ?? [];
@@ -115,132 +143,115 @@ export function AgentCallsModal({ agent, name, dateRange, onClose }: Props) {
   ];
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      width="xl"
-      className="an-tl-modal"
-      icon={<Users size={16} />}
-      title={name && name !== agent ? `${name} · ${agent}` : agent}
-      headerAside={
-        <span className="an-tl-period">
-          {dateRange.from === dateRange.to
-            ? dateRange.from
-            : t('agent.timeline.period', '{{from}} to {{to}}', { from: dateRange.from, to: dateRange.to })}
-        </span>
-      }
-      footer={<button type="button" className="btn" onClick={onClose}>{t('common.close', 'Close')}</button>}
-    >
-      <div className="an-ac-body">
-        {loading && !data && <Loading size="sm" label={t('analytics.loading')} />}
-        {error && <Alert>{t('analytics.error')}</Alert>}
-        {data && !error && totalCalls === 0 && (
-          <EmptyState icon={PhoneCall} size="sm" title={t('analytics.empty', 'No data for this period')} />
-        )}
+    <div className="an-ac-body">
+      {loading && !data && <Loading size="sm" label={t('analytics.loading')} />}
+      {error && <Alert>{t('analytics.error')}</Alert>}
+      {data && !error && totalCalls === 0 && (
+        <EmptyState icon={PhoneCall} size="sm" title={t('analytics.empty', 'No data for this period')} />
+      )}
 
-        {data && !error && totalCalls > 0 && (
-          <>
-            <div className="an-table-wrap">
-              <table className="an-table an-ac-summary">
-                <thead>
-                  <tr>
-                    <th className="sticky">{t('fields.direction', 'Direction')}</th>
-                    <th className="num">{t('analytics.agentCalls.calls', 'Calls')}</th>
-                    <th className="num">{t('metrics.answered')}</th>
-                    <th className="num" title={t('analytics.agentCalls.missedHint', 'Rang this agent and they did not take it, including calls a colleague answered')}>
-                      {t('metrics.missed')}
-                    </th>
-                    <th className="num" title={t('analytics.agentCalls.otherHint', 'The other end never picked up, was busy or unreachable, or the line failed')}>
-                      {t('analytics.agentCalls.other', 'Not connected')}
-                    </th>
-                    <th className="num">{t('metrics.talkTime')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {directions.map(d => {
-                    const selected = direction === d.direction;
-                    return (
-                      <tr
-                        key={d.direction}
-                        className={['an-row-clickable', selected ? 'an-ac-selected' : '', d.calls === 0 ? 'an-ac-empty' : '']
-                          .filter(Boolean).join(' ')}
-                        onClick={() => pickDirection(d.direction)}
-                      >
-                        <td className="sticky">
-                          <button
-                            type="button"
-                            className="an-tl-open an-ac-route"
-                            aria-pressed={selected}
-                            onClick={e => { e.stopPropagation(); pickDirection(d.direction); }}
-                          >
-                            {directionLabel(d.direction)}
-                          </button>
-                        </td>
-                        <td className="num u-semibold">{d.calls.toLocaleString()}</td>
-                        <td className="num u-fg-success">{d.answered.toLocaleString()}</td>
-                        <td className="num u-fg-danger">{d.missed.toLocaleString()}</td>
-                        <td className="num muted">{d.not_connected.toLocaleString()}</td>
-                        <td className="num">{d.answered ? fmtSecs(d.talk_secs) : '—'}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+      {data && !error && totalCalls > 0 && (
+        <>
+          <div className="an-table-wrap">
+            <table className="an-table an-ac-summary">
+              <thead>
+                <tr>
+                  <th className="sticky">{t('fields.direction', 'Direction')}</th>
+                  <th className="num">{t('analytics.agentCalls.calls', 'Calls')}</th>
+                  <th className="num">{t('metrics.answered')}</th>
+                  <th className="num" title={t('analytics.agentCalls.missedHint', 'Rang this agent and they did not take it, including calls a colleague answered')}>
+                    {t('metrics.missed')}
+                  </th>
+                  <th className="num" title={t('analytics.agentCalls.otherHint', 'The other end never picked up, was busy or unreachable, or the line failed')}>
+                    {t('analytics.agentCalls.other', 'Not connected')}
+                  </th>
+                  <th className="num">{t('metrics.talkTime')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {directions.map(d => {
+                  const selected = direction === d.direction;
+                  return (
+                    <tr
+                      key={d.direction}
+                      className={['an-row-clickable', selected ? 'an-ac-selected' : '', d.calls === 0 ? 'an-ac-empty' : '']
+                        .filter(Boolean).join(' ')}
+                      onClick={() => pickDirection(d.direction)}
+                    >
+                      <td className="sticky">
+                        <button
+                          type="button"
+                          className="an-tl-open an-ac-route"
+                          aria-pressed={selected}
+                          onClick={e => { e.stopPropagation(); pickDirection(d.direction); }}
+                        >
+                          {directionLabel(d.direction)}
+                        </button>
+                      </td>
+                      <td className="num u-semibold">{d.calls.toLocaleString()}</td>
+                      <td className="num u-fg-success">{d.answered.toLocaleString()}</td>
+                      <td className="num u-fg-danger">{d.missed.toLocaleString()}</td>
+                      <td className="num muted">{d.not_connected.toLocaleString()}</td>
+                      <td className="num">{d.answered ? fmtSecs(d.talk_secs) : '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
 
-            <Toolbar
-              filters={
-                <>
-                  {showFilter(directionOptions, direction) && (
-                    <div data-active={direction || undefined}>
-                      <Dropdown
-                        value={direction}
-                        onChange={v => pickDirection(v as Direction | '')}
-                        icon={ArrowUpDown}
-                        size="sm"
-                        minWidth={156}
-                        ariaLabel={t('fields.direction', 'Direction')}
-                        options={[{ value: '', label: t('direction.all', 'All Directions') }, ...directionOptions]}
-                      />
-                    </div>
-                  )}
-                  {showFilter(statusOptions, status) && (
-                    <div data-active={status || undefined}>
-                      <Dropdown
-                        value={status}
-                        onChange={pickStatus}
-                        icon={Activity}
-                        size="sm"
-                        minWidth={156}
-                        ariaLabel={t('common.status', 'Status')}
-                        options={[{ value: '', label: t('common.allStatuses') }, ...statusOptions]}
-                      />
-                    </div>
-                  )}
-                </>
-              }
-              actions={
-                <span className="an-ac-count" aria-live="polite">
-                  {t('analytics.agentCalls.callCount', { count: total, defaultValue: '{{count}} calls' })}
-                </span>
-              }
+          <Toolbar
+            filters={
+              <>
+                {showFilter(directionOptions, direction) && (
+                  <div data-active={direction || undefined}>
+                    <Dropdown
+                      value={direction}
+                      onChange={v => pickDirection(v as Direction | '')}
+                      icon={ArrowUpDown}
+                      size="sm"
+                      minWidth={156}
+                      ariaLabel={t('fields.direction', 'Direction')}
+                      options={[{ value: '', label: t('direction.all', 'All Directions') }, ...directionOptions]}
+                    />
+                  </div>
+                )}
+                {showFilter(statusOptions, status) && (
+                  <div data-active={status || undefined}>
+                    <Dropdown
+                      value={status}
+                      onChange={pickStatus}
+                      icon={Activity}
+                      size="sm"
+                      minWidth={156}
+                      ariaLabel={t('common.status', 'Status')}
+                      options={[{ value: '', label: t('common.allStatuses') }, ...statusOptions]}
+                    />
+                  </div>
+                )}
+              </>
+            }
+            actions={
+              <span className="an-ac-count" aria-live="polite">
+                {t('analytics.agentCalls.callCount', { count: total, defaultValue: '{{count}} calls' })}
+              </span>
+            }
+          />
+
+          <div className="an-ac-list" aria-busy={loading}>
+            <Table
+              columns={callColumns}
+              rows={calls}
+              rowKey={(c, i) => `${c.linkedid}-${i}`}
+              density="compact"
+              empty={<EmptyState icon={PhoneCall} size="sm" title={t('analytics.empty', 'No data for this period')} />}
             />
-
-            <div className="an-ac-list" aria-busy={loading}>
-              <Table
-                columns={callColumns}
-                rows={calls}
-                rowKey={(c, i) => `${c.linkedid}-${i}`}
-                density="compact"
-                empty={<EmptyState icon={PhoneCall} size="sm" title={t('analytics.empty', 'No data for this period')} />}
-              />
-            </div>
-            {total > PAGE_SIZE && (
-              <Pagination page={page} totalPages={Math.ceil(total / PAGE_SIZE)} onPage={setPage} />
-            )}
-          </>
-        )}
-      </div>
-    </Modal>
+          </div>
+          {total > PAGE_SIZE && (
+            <Pagination page={page} totalPages={Math.ceil(total / PAGE_SIZE)} onPage={setPage} />
+          )}
+        </>
+      )}
+    </div>
   );
 }

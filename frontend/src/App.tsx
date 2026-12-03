@@ -660,7 +660,8 @@ function App({ onLogout }: AppProps) {
       { tab: 'contacts', label: t('nav.contacts', 'Contacts'), Icon: BookUser },
     ] },
     { key: 'reports', label: t('nav.group.reports', 'Reports'), items: [
-      !isAgentRole && { tab: 'analytics', label: t('nav.analytics'), Icon: BarChart3 },
+      // Agents get their own figures (My Performance) under the same item.
+      { tab: 'analytics', label: isAgentRole ? t('nav.myPerformance', 'My Performance') : t('nav.analytics'), Icon: BarChart3 },
     ] },
     { key: 'admin', label: t('nav.admin', 'Admin'), items: [
       (isAdminRole || role === 'supervisor') && { tab: 'users', also: isAdminRole ? ['groups'] : [], label: t('nav.teams', 'Teams'), Icon: Users },

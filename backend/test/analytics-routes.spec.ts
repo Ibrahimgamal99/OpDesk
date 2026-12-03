@@ -449,3 +449,22 @@ describe('settings', () => {
     await expect(ctl.saveAnalyticsSettings(req(ADMIN, {}, { body: [1] }))).rejects.toMatchObject({ name: 'RequestValidationError' });
   });
 });
+
+describe('My Performance', () => {
+  test('an agent reads their own row; the scope is their extension, never a parameter', async () => {
+    a('computeAgentPerformance').mockResolvedValue([{ agent_extension: '201', answered_calls: 4 }]);
+    const out = await ctl.analyticsMyPerformance(req(AGENT, { agent: '999' }));
+    expect(out).toEqual({ extension: '201', row: { agent_extension: '201', answered_calls: 4 } });
+    expect(a('computeAgentPerformance').mock.calls.at(-1)![2]).toEqual({ allowedAgents: ['201'] });
+  });
+
+  test('my calls are the caller own extension', async () => {
+    a('computeAgentCalls').mockResolvedValue({ calls: [] });
+    await ctl.analyticsMyCalls(req(AGENT, { agent: '999', direction: 'in' }));
+    expect(a('computeAgentCalls').mock.calls.at(-1)![0]).toBe('201');
+  });
+
+  test('an account with no extension gets a 400', async () => {
+    await expect(ctl.analyticsMyPerformance(req(ADMIN))).rejects.toMatchObject({ status: 400 });
+  });
+});

@@ -35,7 +35,8 @@
       "work": "Work"
     },
     "main": "Main navigation",
-    "teams": "Teams"
+    "teams": "Teams",
+    "myPerformance": "My Performance"
   },
   "header": {
     "softphoneRegistered": "Softphone (registered)",
@@ -1406,6 +1407,12 @@
     },
     "explore": {
       "show": "Show these calls"
+    },
+    "my": {
+      "split": "{{in}} in · {{out}} out",
+      "notRated": "{{n}} not counted in your answer rate (on another call or a short ring)",
+      "trend": "Answered calls, last 7 days",
+      "calls": "My calls"
     }
   },
   "agent": {

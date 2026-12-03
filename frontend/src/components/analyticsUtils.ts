@@ -33,6 +33,12 @@ export function todayStr(offsetDays = 0): string {
   return toISO(d);
 }
 
+/** A YYYY-MM-DD date moved by `days` (local calendar days). */
+export function addDays(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return toISO(new Date(y, m - 1, d + days));
+}
+
 export function quickRanges(): Record<QuickSelect, DateRange> {
   const now = new Date();
   const today = toISO(now);

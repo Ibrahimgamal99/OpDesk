@@ -9,6 +9,8 @@ import { AnalyticsAgents } from './AnalyticsAgents';
 import { AdherenceTypeFilterDropdown, AnalyticsAdherence, type AdherenceTypeFilter } from './AnalyticsAdherence';
 import { AnalyticsDrilldown, type ExploreFilter } from './AnalyticsDrilldown';
 import { PageRange } from './PageRange';
+import { AnalyticsMyPerformance } from './AnalyticsMyPerformance';
+import { getUser } from '../auth';
 import { type DateRange } from './analyticsUtils';
 
 export type { DateRange };
@@ -20,6 +22,25 @@ interface AnalyticsPanelProps {
 }
 
 export function AnalyticsPanel({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
+  const { t } = useTranslation();
+  // An agent has no team analytics: the page is their own figures.
+  if (getUser()?.role === 'agent') {
+    return (
+      <Page
+        icon={BarChart3}
+        title={t('nav.myPerformance', 'My Performance')}
+        className="an-panel"
+        bodyClassName="an-tab-content"
+        scope={<PageRange value={dateRange} onChange={onDateRangeChange} />}
+      >
+        <AnalyticsMyPerformance dateRange={dateRange} />
+      </Page>
+    );
+  }
+  return <TeamAnalytics dateRange={dateRange} onDateRangeChange={onDateRangeChange} />;
+}
+
+function TeamAnalytics({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<AnalyticsTab>('overview');
   const [adherenceType, setAdherenceType] = useState<AdherenceTypeFilter>('all');
