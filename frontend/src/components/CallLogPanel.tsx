@@ -6,13 +6,16 @@ import {
   PhoneIncoming, PhoneOutgoing, ListOrdered, PhoneCall, Share2, PhoneOff, PhoneMissed,
   Activity, History, ArrowLeftRight, Gauge, RefreshCw,
   Ear, Mic, MicOff, Users, Music, Clock, Copy, Check, Lock, ListTree, FileDown,
-  AlertTriangle,
+  AlertTriangle, SlidersHorizontal,
 } from 'lucide-react';
 import {
   Modal, Dropdown, SearchInput, Alert, Pagination, Page, Toolbar, Table, EmptyState,
   Badge, Loading, PlaybackSpeed, type Column, type DropdownOption,
 } from './ui';
 import type { CallLogRecord, CallJourneyEvent } from '../types';
+import {
+  CallAdvancedSearch, advancedParams, advancedSpansHistory, countAdvanced, hangupCauseLabel, type AdvancedFilters,
+} from './CallAdvancedSearch';
 import { buildQosReport, parseAsteriskQos } from '../lib/asteriskQos';
 import { CallQosReport } from './CallQosReport';
 import { fetchWithAuth, getUser, RecordingFetchError } from '../auth';
@@ -515,6 +518,14 @@ export function CallJourneyModal({ call, journey, error = null, onClose }: CallJ
               </>
             )}
           </div>
+          {(call.did || call.trunk || call.hangup_cause || (call.uniqueid && call.uniqueid !== callId)) && (
+            <dl className="cl-journey-facts">
+              {call.did && <><dt>{t('callLog.adv.didShort', 'DID')}</dt><dd dir="ltr">{call.did}</dd></>}
+              {call.trunk && <><dt>{t('callLog.adv.trunk', 'Trunk')}</dt><dd dir="ltr">{call.trunk}</dd></>}
+              {call.hangup_cause && <><dt>{t('callLog.adv.cause', 'Hangup cause')}</dt><dd>{hangupCauseLabel(t, call.hangup_cause)}</dd></>}
+              {call.uniqueid && call.uniqueid !== callId && <><dt>{t('callLog.adv.uniqueIdShort', 'Unique ID')}</dt><dd dir="ltr"><code>{call.uniqueid}</code></dd></>}
+            </dl>
+          )}
           <div className="cl-journey-badges">
             <CallDirectionBadge call={call} />
             {call.status && <CallStatusBadge status={call.status} />}
@@ -762,13 +773,17 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
   // Supervision (listen/whisper/barge) rows are their own ChanSpy CDR calls. Hidden
   // by default; a filter surfaces them on demand.
   const [showSupervision, setShowSupervision] = useState(false);
+  // Advanced search: field-by-field filters (CallAdvancedSearch), applied together.
+  const [adv, setAdv] = useState<AdvancedFilters>({});
+  const [advOpen, setAdvOpen] = useState(false);
+  const advCount = countAdvanced(adv);
 
   // Sort & pagination. The server pages with a cursor: `stack` holds the cursor of each
   // visited page so Previous can go back (stack[0] is the first page). A cursor encodes a
   // position in one result set, so the stack belongs to one set of filters: when they
   // change the table is on the first page at once, with no request for a stale page.
   const [sortAsc, setSortAsc] = useState(false);
-  const filterKey = JSON.stringify([searchQuery.trim(), statusFilter, directionFilter, appFilter, showSupervision, dateRange, sortAsc]);
+  const filterKey = JSON.stringify([searchQuery.trim(), statusFilter, directionFilter, appFilter, showSupervision, dateRange, sortAsc, adv]);
   const [pagesAt, setPagesAt] = useState<{ key: string; stack: (string | null)[] }>({ key: filterKey, stack: [null] });
   const stack = pagesAt.key === filterKey ? pagesAt.stack : [null];
   const pageIndex = stack.length - 1;
@@ -796,18 +811,19 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
    */
   const filterParams = useCallback(() => {
     const params = new URLSearchParams();
-    if (search) {
-      params.set('search', search);
-    } else {
+    if (search) params.set('search', search);
+    // A search or an exact Call ID / Unique ID spans all history; anything else the range.
+    if (!search && !advancedSpansHistory(adv)) {
       params.set('date_from', dateRange.from);
       params.set('date_to', dateRange.to);
     }
     if (statusFilter) params.set('status', statusFilter);
     if (directionFilter) params.set('route', directionFilter);
     if (appFilter) params.set('app', appFilter);
+    advancedParams(adv, params);
     params.set('include_supervision', showSupervision ? 'true' : 'false');
     return params;
-  }, [search, dateRange, statusFilter, directionFilter, appFilter, showSupervision]);
+  }, [search, dateRange, statusFilter, directionFilter, appFilter, showSupervision, adv]);
 
   // Only the newest request may paint: a slower, older search must not replace the
   // results of the term now in the box.
@@ -861,8 +877,9 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
     app: Boolean(appFilter),
     supervision: showSupervision,
   };
-  const anyFilterActive = Boolean(search) || Object.values(activeFilters).some(Boolean);
+  const anyFilterActive = Boolean(search) || advCount > 0 || Object.values(activeFilters).some(Boolean);
   const clearFilters = () => {
+    setAdv({});
     setSearchQuery('');
     setStatusFilter('');
     setDirectionFilter('');
@@ -1100,6 +1117,17 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
             <>
               <button
                 type="button"
+                className={`btn btn-ghost${advCount ? ' is-selected' : ''}`}
+                onClick={() => setAdvOpen((o) => !o)}
+                aria-expanded={advOpen}
+                data-active={advCount > 0 || undefined}
+              >
+                <SlidersHorizontal size={14} />
+                {t('callLog.adv.title', 'Advanced search')}
+                {advCount > 0 && <span className="cl-adv-count">{advCount}</span>}
+              </button>
+              <button
+                type="button"
                 className="btn btn-ghost"
                 onClick={() => setSortAsc(!sortAsc)}
                 title={sortAsc ? t('callLog.sortOldest') : t('callLog.sortNewest')}
@@ -1126,7 +1154,18 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
       {/* A search deliberately ignores the date range server-side, so say so. Otherwise
           the header control appears to have stopped working: the range changes and the
           results do not. */}
-      {search && <p className="cl-scope-note">{t('callLog.searchScopeNote')}</p>}
+      {advOpen && (
+        <CallAdvancedSearch value={adv} onApply={(f) => { setAdv(f); setAdvOpen(false); }} onClose={() => setAdvOpen(false)} />
+      )}
+      {!advOpen && advCount > 0 && (
+        <div className="cl-adv-summary">
+          <SlidersHorizontal size={14} aria-hidden />
+          <span>{t('callLog.adv.active', { count: advCount, defaultValue: '{{count}} advanced filters' })}</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdvOpen(true)}>{t('common.edit', 'Edit')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdv({})}>{t('common.clear', 'Clear')}</button>
+        </div>
+      )}
+      {(search || advancedSpansHistory(adv)) && <p className="cl-scope-note">{t('callLog.searchScopeNote')}</p>}
       {exportError && (
         <div className="u-p-3">
           <Alert onDismiss={() => setExportError(null)}>{exportError}</Alert>

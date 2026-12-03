@@ -276,7 +276,7 @@ describe('callLogPage', () => {
     expect(mocked(dbm.getCallLogFromDb).mock.calls[0][0]).toMatchObject({ limit: 3, after: null, order: 'desc',
       allowedExtensions: ['100'], allowedQueues: null, search: 'x', excludeSupervision: true });
     expect(mocked(dbm.getCallLogCountFromDb).mock.calls[0][0]).toEqual({ date: null, dateFrom: null, dateTo: null,
-      allowedExtensions: ['100'], allowedQueues: null, search: 'x', excludeSupervision: true });
+      allowedExtensions: ['100'], allowedQueues: null, search: 'x', callId: null, uniqueId: null, excludeSupervision: true });
 
     // The next page starts after that call; the last page has no cursor.
     mocked(dbm.getCallLogFromDb).mockResolvedValue(rows.slice(2, 4));

@@ -48,7 +48,9 @@ function params(req: Request): reports.ReportParams {
   };
   const queue = qStr(q, 'queue', null);
   if (queue && !/^\d{1,20}$/.test(queue)) throw new HttpError(400, 'queue must be a queue number');
-  return { dateFrom: date('date_from'), dateTo: date('date_to'), by: qStr(q, 'by', null), todFrom: tod('tod_from'), todTo: tod('tod_to'), queue };
+  const did = (qStr(q, 'did', null) ?? '').trim() || null;
+  if (did && !/^\+?[\d*#]{1,32}$/.test(did)) throw new HttpError(400, 'did must be a phone number');
+  return { dateFrom: date('date_from'), dateTo: date('date_to'), by: qStr(q, 'by', null), todFrom: tod('tod_from'), todTo: tod('tod_to'), queue, did };
 }
 
 function reportDef(req: Request): [string, reports.ReportDef] {

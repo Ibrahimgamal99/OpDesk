@@ -277,6 +277,12 @@ export interface CallLogRecord {
   call_journey_count?: number | null;
   linkedid?: string | null;
   uniqueid?: string | null;
+  /** The number the caller dialled (inbound), when the CDR records it. */
+  did?: string | null;
+  /** The trunk the call came in or went out on. */
+  trunk?: string | null;
+  /** The Q.850 hangup cause CEL recorded for the far end. */
+  hangup_cause?: string | null;
   // Supervision (listen/whisper/barge). `is_supervision` marks the standalone ChanSpy
   // row (hidden by default in the UI); `supervision_count` marks a normal call that
   // was monitored (its journey carries the LISTEN/WHISPER/BARGE events).

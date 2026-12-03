@@ -711,6 +711,10 @@ export interface CallLogOptions {
   /** Queues whose calls are in scope too (a supervisor's), answered or not. */
   allowedQueues?: SqlValue[] | null;
   search?: string | null;
+  /** Exact Call ID (linkedid). */
+  callId?: string | null;
+  /** Exact Unique ID of any leg. */
+  uniqueId?: string | null;
   /** Leave out supervisors' ChanSpy calls (an agent's own history never shows them). */
   excludeSupervision?: boolean;
   /** 'desc' (newest first, the default) or 'asc'. */
@@ -764,6 +768,9 @@ export function callLogRow(cdr: Row, facts: CelFacts | null | undefined): Row {
 
   // Outbound: From is the agent's extension, not the trunk caller ID FreePBX wrote into src.
   const origin = callType === 'OUT' ? originExtension(cdr) : null;
+  // The trunk the call came in on (its first channel) or went out on (its last destination).
+  const trunk = callType === 'IN' ? trunkOfChannel(dget(cdr, 'channel'))
+    : callType === 'OUT' ? trunkOfChannel(dget(cdr, 'dstchannel')) : null;
 
   return {
     calldate: dget(cdr, 'calldate'),
@@ -791,6 +798,9 @@ export function callLogRow(cdr: Row, facts: CelFacts | null | undefined): Row {
     app: dget(cdr, 'call_app'),
     ended_by: endedBy.ended_by ?? null,
     ended_by_agent: endedBy.ended_by_agent ?? null,
+    trunk,
+    // The Q.850 cause on the far end's channel (the callee's, else the caller's), from CEL.
+    hangup_cause: hangupCauseOf(facts, dget(cdr, 'dstchannel'), dget(cdr, 'channel')),
     call_journey_count: dget(cdr, 'call_journey_count'),
     linkedid: dget(cdr, 'linkedid'),
     uniqueid: dget(cdr, 'uniqueid'),
@@ -895,6 +905,8 @@ export async function callLog(opts: CallLogOptions = {}): Promise<Row[]> {
     allowedExtensions: opts.allowedExtensions ?? null,
     allowedQueues: opts.allowedQueues ?? null,
     search: opts.search ?? null,
+    callId: opts.callId ?? null,
+    uniqueId: opts.uniqueId ?? null,
     excludeSupervision: opts.excludeSupervision ?? false,
     order: opts.order ?? null,
   });
@@ -916,6 +928,39 @@ export async function callLog(opts: CallLogOptions = {}): Promise<Row[]> {
 // the whole window and slices it. The CSV export's cap, for the same reason.
 export const CALL_LOG_SCAN_MAX = 50_000;
 
+/** 'PJSIP/vodafone-0000002a' -> 'vodafone': a trunk's name; null for an extension, a Local
+ *  channel or none. */
+export function trunkOfChannel(channel: unknown): string | null {
+  const m = /^(PJSIP|SIP|IAX2|DAHDI)\/(.+)-[0-9a-f]+(?:;\d+)?$/i.exec(strOr(channel));
+  if (!m || /^\d+$/.test(m[2])) return null;
+  return m[2];
+}
+
+/** The hangup cause CEL recorded for the first of these channels that has one. */
+export function hangupCauseOf(facts: CelFacts | null | undefined, ...channels: unknown[]): string | null {
+  if (!truthy(facts)) return null;
+  for (const ch of channels) {
+    const cause = strOr(dget(dget(facts as CelFacts, strOr(ch)) || {}, 'cause'));
+    if (cause && cause !== '0') return cause;
+  }
+  return null;
+}
+
+/** An inclusive [min, max] in seconds; either end may be open. */
+export interface SecsRange { min?: number | null; max?: number | null }
+
+const inRange = (v: unknown, r: SecsRange | null | undefined): boolean => {
+  if (!r || (r.min == null && r.max == null)) return true;
+  const n = Number(v) || 0;
+  return (r.min == null || n >= r.min) && (r.max == null || n <= r.max);
+};
+
+/** Seconds the caller waited before an answer, or before giving up (inbound only). */
+export function callWaitSecs(r: Row): number {
+  const duration = Number(r.duration) || 0;
+  return r.status === ANSWERED ? Math.max(0, duration - (Number(r.talk) || 0)) : duration;
+}
+
 /** Call History's table filters; each a set of accepted values, null = any. */
 export interface CallLogFilters {
   /** Call statuses (CALL_OUTCOMES). */
@@ -926,10 +971,33 @@ export interface CallLogFilters {
   app?: ReadonlySet<string> | null;
   /** Routes (inbound_queue, ...) or route sides (inbound / outbound / internal). */
   route?: ReadonlySet<string> | null;
+  /** The DID an inbound call came in on (exact). */
+  did?: ReadonlySet<string> | null;
+  /** The queue a queue call entered. */
+  queue?: ReadonlySet<string> | null;
+  /** The trunk the call used. */
+  trunk?: ReadonlySet<string> | null;
+  /** Q.850 hangup causes. */
+  hangupCause?: ReadonlySet<string> | null;
+  /** Who ended the call: agent / customer / system / unknown (not recorded). */
+  endedBy?: ReadonlySet<string> | null;
+  /** The extension the call is credited to (exact). */
+  agent?: ReadonlySet<string> | null;
+  /** Part of the outside number (caller or destination); digits only are compared. */
+  number?: string | null;
+  /** true = recorded calls only, false = calls without a recording. */
+  hasRecording?: boolean | null;
+  duration?: SecsRange | null;
+  talk?: SecsRange | null;
+  wait?: SecsRange | null;
 }
 
+const rangeSet = (r: SecsRange | null | undefined) => Boolean(r && (r.min != null || r.max != null));
+
 export function hasCallLogFilters(f: CallLogFilters | null | undefined): boolean {
-  return Boolean(f && (f.status?.size || f.callType?.size || f.app?.size || f.route?.size));
+  return Boolean(f && (f.status?.size || f.callType?.size || f.app?.size || f.route?.size
+    || f.did?.size || f.queue?.size || f.trunk?.size || f.hangupCause?.size || f.endedBy?.size || f.agent?.size
+    || f.number || f.hasRecording != null || rangeSet(f.duration) || rangeSet(f.talk) || rangeSet(f.wait)));
 }
 
 /** Whether one built Call History row passes the table filters. */
@@ -939,6 +1007,20 @@ export function matchesCallLogFilters(r: Row, f: CallLogFilters | null | undefin
   if (f.callType?.size && !f.callType.has(strOr(r.call_type).toUpperCase())) return false;
   if (f.app?.size && !f.app.has(strOr(r.app).toLowerCase())) return false;
   if (f.route?.size && !f.route.has(strOr(r.route)) && !f.route.has(routeSide(r.route))) return false;
+  if (f.did?.size && !f.did.has(strOr(r.did))) return false;
+  if (f.queue?.size && !(strOr(r.app) === 'queue' && f.queue.has(strOr(r.dst)))) return false;
+  if (f.trunk?.size && !f.trunk.has(strOr(r.trunk).toLowerCase())) return false;
+  if (f.hangupCause?.size && !f.hangupCause.has(strOr(r.hangup_cause))) return false;
+  if (f.endedBy?.size && !f.endedBy.has(strOr(r.ended_by) || 'unknown')) return false;
+  if (f.agent?.size && !f.agent.has(strOr(r.extension))) return false;
+  if (f.number) {
+    const want = f.number.replace(/\D/g, '');
+    const nums = [r.phone_number, r.src, r.dst].map((v) => strOr(v).replace(/\D/g, ''));
+    if (want && !nums.some((n) => n.includes(want))) return false;
+  }
+  if (f.hasRecording != null && Boolean(strOr(r.recording_file)) !== f.hasRecording) return false;
+  if (!inRange(r.duration, f.duration) || !inRange(r.talk, f.talk)) return false;
+  if (rangeSet(f.wait) && (r.call_type !== 'IN' || !inRange(callWaitSecs(r), f.wait))) return false;
   return true;
 }
 
@@ -980,6 +1062,8 @@ export async function callLogPage(
     allowedExtensions: opts.allowedExtensions ?? null,
     allowedQueues: opts.allowedQueues ?? null,
     search: opts.search ?? null,
+    callId: opts.callId ?? null,
+    uniqueId: opts.uniqueId ?? null,
     excludeSupervision: opts.excludeSupervision ?? false,
   };
   const limit = opts.limit ?? 100;

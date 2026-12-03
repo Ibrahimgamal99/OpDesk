@@ -326,12 +326,12 @@ export async function computePeople(
 // Distribution
 // ---------------------------------------------------------------------------
 
-export const DISTRIBUTION_BY = ['hour', 'dow', 'day', 'week', 'month'] as const;
+export const DISTRIBUTION_BY = ['hour', 'dow', 'day', 'week', 'month', 'did'] as const;
 export type DistributionBy = (typeof DISTRIBUTION_BY)[number];
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /** The bucket a call falls in: '09', 'Mon', '2026-12-03', the week's Monday, '2026-12'. */
-export function bucketOf(d: Date, by: DistributionBy): string {
+export function bucketOf(d: Date, by: Exclude<DistributionBy, 'did'>): string {
   switch (by) {
     case 'hour': return String(d.getHours()).padStart(2, '0');
     case 'dow': return DOW[(d.getDay() + 6) % 7];
@@ -346,6 +346,7 @@ export function bucketOf(d: Date, by: DistributionBy): string {
 
 /** Every bucket of the period, in order, so a quiet hour or day still has its row. */
 export function bucketsFor(df: string, dt: string, by: DistributionBy): string[] {
+  if (by === 'did') return [];
   if (by === 'hour') return Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'));
   if (by === 'dow') return [...DOW];
   const out: string[] = [];
@@ -360,6 +361,8 @@ export function bucketsFor(df: string, dt: string, by: DistributionBy): string[]
 
 export interface DistributionRow {
   bucket: string;
+  /** by = did: the line's name (FreePBX inbound route description), when it has one. */
+  name?: string | null;
   total_calls: number;
   inbound_calls: number;
   inbound_answered: number;
@@ -416,13 +419,19 @@ export function buildDistribution(
   const rowsBy = new Map<string, Row[]>();
   for (const r of rows) {
     if (!(r.calldate instanceof Date)) continue;
-    const k = bucketOf(r.calldate, by);
+    // By DID: inbound calls only, by the number dialled; a call without one is left out.
+    const k = by === 'did' ? str(r.did) : bucketOf(r.calldate, by);
+    if (!k) continue;
     const list = rowsBy.get(k) ?? [];
     list.push(r);
     rowsBy.set(k, list);
   }
-  const peaks = peakWaiting(rows, (d) => bucketOf(d, by));
-  const keys = [...buckets, ...[...rowsBy.keys()].filter((k) => !buckets.includes(k)).sort()];
+  const peaks = by === 'did'
+    ? new Map([...rowsBy].map(([k, list]) => [k, peakWaiting(list, () => k).get(k) ?? 0]))
+    : peakWaiting(rows, (d) => bucketOf(d, by));
+  const keys = by === 'did'
+    ? [...rowsBy.keys()].sort((a, b) => (rowsBy.get(b)!.length - rowsBy.get(a)!.length) || a.localeCompare(b))
+    : [...buckets, ...[...rowsBy.keys()].filter((k) => !buckets.includes(k)).sort()];
   return keys.map((bucket) => {
     const list = rowsBy.get(bucket) ?? [];
     const inbound = list.filter(isIn);
@@ -453,16 +462,30 @@ export function buildDistribution(
   });
 }
 
+/** The period's DIDs (inbound calls only), busiest first, with their names. */
+export function didList(rows: Row[], names: Record<string, string>): Array<{ did: string; name: string | null; calls: number }> {
+  const counts = new Map<string, number>();
+  for (const r of rows) if (isIn(r) && str(r.did)) inc(counts, str(r.did));
+  return [...counts].map(([did, calls]) => ({ did, name: names[did] ?? null, calls })).sort((a, b) => b.calls - a.calls || a.did.localeCompare(b.did));
+}
+
+/** One line's calls when a DID is picked; every call otherwise. */
+const onDid = (rows: Row[], did: string | null | undefined) => (did ? rows.filter((r) => str(r.did) === did) : rows);
+
 export async function computeDistribution(
   dateFrom: string | null | undefined, dateTo: string | null | undefined,
   by: DistributionBy, todFrom: string | null, todTo: string | null,
-  allowedQueues: Scope, allowedAgents: Scope,
-): Promise<{ by: DistributionBy; rows: DistributionRow[] }> {
+  allowedQueues: Scope, allowedAgents: Scope, did: string | null = null,
+): Promise<Row> {
   const [df, dt] = A.defaultDates(dateFrom, dateTo);
-  const [rows, slaSecsFor, shortSecs] = await Promise.all([
+  const [rows, slaSecsFor, shortSecs, didNames] = await Promise.all([
     A.periodCallLogRows(df, dt, allowedQueues, allowedAgents), slaLookup(), shortAbandonSecs(),
+    dbm.getDidNames().catch(() => ({} as Record<string, string>)),
   ]);
-  return { by, rows: buildDistribution(inTimeOfDay(rows, todFrom, todTo), by, bucketsFor(df, dt, by), slaSecsFor, shortSecs) };
+  const windowed = inTimeOfDay(rows, todFrom, todTo);
+  const out = buildDistribution(onDid(windowed, did), by, bucketsFor(df, dt, by), slaSecsFor, shortSecs);
+  if (by === 'did') for (const r of out) r.name = didNames[r.bucket] ?? null;
+  return { by, did, rows: out, dids: didList(windowed, didNames) };
 }
 
 // ---------------------------------------------------------------------------
@@ -558,14 +581,15 @@ async function abandonPositions(df: string, dt: string, allowedQueues: Scope): P
 
 export async function computeServiceLevel(
   dateFrom: string | null | undefined, dateTo: string | null | undefined,
-  todFrom: string | null, todTo: string | null, allowedQueues: Scope, allowedAgents: Scope,
+  todFrom: string | null, todTo: string | null, allowedQueues: Scope, allowedAgents: Scope, did: string | null = null,
 ): Promise<Row> {
   const [df, dt] = A.defaultDates(dateFrom, dateTo);
   const [rows, positions] = await Promise.all([
     A.periodCallLogRows(df, dt, allowedQueues, allowedAgents),
     abandonPositions(df, dt, allowedQueues),
   ]);
-  return buildServiceLevel(inTimeOfDay(rows, todFrom, todTo), positions);
+  // The queue log has no DID: with one picked, the abandon positions are left out.
+  return buildServiceLevel(onDid(inTimeOfDay(rows, todFrom, todTo), did), did ? null : positions);
 }
 
 // ---------------------------------------------------------------------------
@@ -1034,6 +1058,8 @@ export interface ReportParams {
   todFrom?: string | null;
   todTo?: string | null;
   queue?: string | null;
+  /** One DID (the line callers dialled) for distribution and service level. */
+  did?: string | null;
 }
 
 export interface ReportDef {
@@ -1066,12 +1092,12 @@ export const REPORTS: Record<string, ReportDef> = {
   },
   distribution: {
     title: 'Distribution',
-    build: (p, q, a) => computeDistribution(p.dateFrom, p.dateTo, distributionBy(p.by), p.todFrom ?? null, p.todTo ?? null, q, a),
-    tables: (d) => [{ sheet: `By ${d.by}`, rows: table(DIST_COLUMNS, (d.rows ?? []) as Row[]) }],
+    build: (p, q, a) => computeDistribution(p.dateFrom, p.dateTo, distributionBy(p.by), p.todFrom ?? null, p.todTo ?? null, q, a, p.did ?? null),
+    tables: (d) => [{ sheet: `By ${d.by}${d.did ? ` - ${d.did}` : ''}`, rows: table(d.by === 'did' ? ['bucket', 'name', ...DIST_COLUMNS.slice(1)] : DIST_COLUMNS, (d.rows ?? []) as Row[]) }],
   },
   service: {
     title: 'Service level',
-    build: (p, q, a) => computeServiceLevel(p.dateFrom, p.dateTo, p.todFrom ?? null, p.todTo ?? null, q, a),
+    build: (p, q, a) => computeServiceLevel(p.dateFrom, p.dateTo, p.todFrom ?? null, p.todTo ?? null, q, a, p.did ?? null),
     tables: (d) => [
       { sheet: 'Answered by wait', rows: table(['within_secs', 'calls', 'delta', 'pct'], d.answered_by_wait ?? []) },
       { sheet: 'Abandoned by wait', rows: table(['within_secs', 'calls', 'delta', 'pct'], d.abandoned_by_wait ?? []) },

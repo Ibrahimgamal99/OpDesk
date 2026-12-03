@@ -3,19 +3,21 @@ import { useTranslation } from 'react-i18next';
 import {
   Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis,
 } from 'recharts';
-import { BarChart3, Clock, Hourglass, PhoneOff, Timer } from 'lucide-react';
+import { BarChart3, Clock, Hourglass, PhoneOff, Signpost, Timer } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import { fmtPct, fmtSecs, kpiTip, rangeLabel } from './analyticsUtils';
-import { Alert, Card, EmptyState, Loading, Table, Tooltip, type Column } from './ui';
+import { Alert, Card, Dropdown, EmptyState, Loading, Table, Tooltip, type Column } from './ui';
 import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import { callStatusLabel } from './callStatus';
 import { TALKED, useOpenCalls, type CallFilter } from '../lib/callExplore';
 import { CallsLink, ReportExport, Segmented, useReport } from './reportKit';
 
-type By = 'hour' | 'dow' | 'day' | 'week' | 'month';
+type By = 'hour' | 'dow' | 'day' | 'week' | 'month' | 'did';
 
 interface DistRow {
   bucket: string;
+  /** by = did: the line's name. */
+  name?: string | null;
   total_calls: number;
   inbound_calls: number;
   inbound_answered: number;
@@ -74,15 +76,22 @@ export function AnalyticsTraffic({ dateRange }: { dateRange: DateRange }) {
   const [by, setBy] = useState<By>('hour');
   const [todFrom, setTodFrom] = useState('');
   const [todTo, setTodTo] = useState('');
+  // One line (DID) to analyse; '' = every call.
+  const [did, setDid] = useState('');
   const windowOn = /^\d{2}:\d{2}$/.test(todFrom) && /^\d{2}:\d{2}$/.test(todTo) && todFrom !== todTo;
-  const extra = { by, tod_from: windowOn ? todFrom : null, tod_to: windowOn ? todTo : null };
-  const dist = useReport<{ by: By; rows: DistRow[] }>('distribution', dateRange, extra);
-  const service = useReport<ServiceResponse>('service', dateRange, { tod_from: extra.tod_from, tod_to: extra.tod_to });
-  const win: CallFilter = windowOn ? { todFrom, todTo } : {};
+  const extra = { by, tod_from: windowOn ? todFrom : null, tod_to: windowOn ? todTo : null, did: did || null };
+  const dist = useReport<{ by: By; rows: DistRow[]; dids: { did: string; name: string | null; calls: number }[] }>('distribution', dateRange, extra);
+  const service = useReport<ServiceResponse>('service', dateRange, { tod_from: extra.tod_from, tod_to: extra.tod_to, did: extra.did });
+  // Every figure below is of the picked line and window, so its calls are too.
+  const win: CallFilter = { ...(windowOn ? { todFrom, todTo } : {}), ...(did ? { did } : {}) };
+  const dids = dist.data?.dids ?? [];
+  const didName = (d: string) => dids.find((x) => x.did === d)?.name ?? null;
 
-  const label = (b: string) => (by === 'dow' ? t(`analytics.dow.${DOW_KEYS[DOW_EN.indexOf(b)]}`, b) : by === 'hour' ? `${b}:00` : b);
+  const label = (b: string) => (by === 'dow' ? t(`analytics.dow.${DOW_KEYS[DOW_EN.indexOf(b)]}`, b) : by === 'hour' ? `${b}:00`
+    : by === 'did' ? (didName(b) ? `${b} · ${didName(b)}` : b) : b);
   /** The calls of one bucket: an hour or weekday keeps the period; a day, week or month is its own. */
   const bucketFilter = (b: string): CallFilter => {
+    if (by === 'did') return { ...win, did: b, direction: 'IN' };
     if (by === 'hour') return { ...win, hour: Number(b) };
     if (by === 'dow') return { ...win, dow: DOW_EN.indexOf(b) };
     if (by === 'day') return { ...win, from: b, to: b };
@@ -138,7 +147,7 @@ export function AnalyticsTraffic({ dateRange }: { dateRange: DateRange }) {
             })} />
           </span>
         }
-        description={`${rangeLabel(dateRange)} · ${t('analytics.dist.summary', { defaultValue: '{{total}} calls, at most {{peak}} waiting at once', total: totals.total.toLocaleString(), peak: totals.peak })}`}
+        description={`${rangeLabel(dateRange)}${did ? ` · ${did}${didName(did) ? ` (${didName(did)})` : ''}` : ''} · ${t('analytics.dist.summary', { defaultValue: '{{total}} calls, at most {{peak}} waiting at once', total: totals.total.toLocaleString(), peak: totals.peak })}`}
         actions={<ReportExport report="distribution" dateRange={dateRange} params={extra} />}
       >
         <div className="u-col u-gap-3">
@@ -147,8 +156,23 @@ export function AnalyticsTraffic({ dateRange }: { dateRange: DateRange }) {
               value={by}
               onChange={setBy}
               label={t('analytics.dist.by', 'Group by')}
-              options={(['hour', 'dow', 'day', 'week', 'month'] as By[]).map((v) => ({ value: v, label: t(`analytics.dist.${v}`, v) }))}
+              options={(['hour', 'dow', 'day', 'week', 'month', 'did'] as By[]).map((v) => ({ value: v, label: t(`analytics.dist.${v}`, v === 'did' ? 'Line (DID)' : v) }))}
             />
+            {dids.length > 0 && (
+              <div data-active={did || undefined}>
+                <Dropdown
+                  value={did}
+                  onChange={setDid}
+                  icon={Signpost}
+                  size="sm"
+                  ariaLabel={t('analytics.dist.didPick', 'Line (DID)')}
+                  options={[
+                    { value: '', label: t('analytics.dist.allDids', 'Every line') },
+                    ...dids.map((d) => ({ value: d.did, label: d.name ? `${d.did} · ${d.name}` : d.did, count: d.calls })),
+                  ]}
+                />
+              </div>
+            )}
             <div className="u-row u-gap-1h an-tod">
               <Clock size={14} aria-hidden />
               <label className="u-text-sm u-fg-muted" htmlFor="an-tod-from">{t('analytics.dist.window', 'Time window')}</label>
@@ -165,11 +189,21 @@ export function AnalyticsTraffic({ dateRange }: { dateRange: DateRange }) {
               chart={
                 totals.total === 0 ? <EmptyState size="sm" icon={BarChart3} title={t('analytics.empty', 'No data for this period')} /> : (
                   <div className="an-chart-wrap" dir="ltr">
-                    <ResponsiveContainer width="100%" height={260}>
-                      <BarChart data={chartRows} onClick={(st) => { const r = st?.activePayload?.[0]?.payload as DistRow | undefined; if (r?.total_calls) openBucket(r.bucket); }}>
-                        <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
-                        <XAxis dataKey="bucket" tick={axisTick} axisLine={false} tickLine={false} tickFormatter={label} />
-                        <YAxis tick={axisTick} axisLine={false} tickLine={false} allowDecimals={false} width={36} />
+                    <ResponsiveContainer width="100%" height={by === 'did' ? Math.max(160, 40 + chartRows.length * 34) : 260}>
+                      <BarChart data={chartRows} layout={by === 'did' ? 'vertical' : 'horizontal'}
+                                onClick={(st) => { const r = st?.activePayload?.[0]?.payload as DistRow | undefined; if (r?.total_calls) openBucket(r.bucket); }}>
+                        <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={by === 'did'} horizontal={by !== 'did'} />
+                        {by === 'did' ? (
+                          <>
+                            <XAxis type="number" tick={axisTick} axisLine={false} tickLine={false} allowDecimals={false} />
+                            <YAxis type="category" dataKey="bucket" tick={axisTick} axisLine={false} tickLine={false} width={190} tickFormatter={label} />
+                          </>
+                        ) : (
+                          <>
+                            <XAxis dataKey="bucket" tick={axisTick} axisLine={false} tickLine={false} tickFormatter={label} />
+                            <YAxis tick={axisTick} axisLine={false} tickLine={false} allowDecimals={false} width={36} />
+                          </>
+                        )}
                         <ChartTooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--bg-tertiary)' }} labelFormatter={(v) => label(String(v))} />
                         <Legend wrapperStyle={{ fontSize: 11 }} />
                         <Bar dataKey="inbound_answered" stackId="a" name={t('analytics.person.inAnswered', 'Inbound answered')} fill="var(--chart-inbound)" className="an-bar-clickable" />
