@@ -825,6 +825,13 @@ export async function enrichCallLogRows(rows: Row[], what: CallLogEnrichment): P
     for (const r of rows) r.agent_name = truthy(r.extension) ? dget(names, pyStr(r.extension)) : null;
   }
   const linkedids = rows.filter((c) => truthy(dget(c, 'linkedid'))).map((c) => pyStr(c.linkedid));
+  if (what.recordings && linkedids.length) {
+    // Each RTP leg's own quality figures (agent and carrier apart), one query for the page.
+    // Empty for calls from before they were recorded: the QoS column (the CDR userfield,
+    // whichever leg hung up first) is all there is for those.
+    const legs = await dbm.getCallLegQosByLinkedids(linkedids);
+    for (const r of rows) r.qos_legs = truthy(dget(r, 'linkedid')) ? legs[pyStr(r.linkedid)] ?? [] : [];
+  }
   if (what.supervision && linkedids.length) {
     const keys = [...linkedids, ...rows.filter((c) => truthy(dget(c, 'uniqueid'))).map((c) => pyStr(c.uniqueid))];
     const spyByKey: Record<string, Row> = (await dbm.getSupervisionBySpyKeys(keys)) || {};

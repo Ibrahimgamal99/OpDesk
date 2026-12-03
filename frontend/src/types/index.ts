@@ -256,6 +256,9 @@ export interface CallLogRecord {
   disposition: string;
   status: string;
   QoS: string | null;
+  /** Each RTP leg's own figures (agent and carrier apart); empty for older calls, where QoS
+   *  (whichever leg hung up first) is all there is. */
+  qos_legs?: CallQosLeg[];
   // The answering agent's extension, and their name as the PBX knows it.
   extension: string | null;
   agent_name?: string | null;
@@ -311,6 +314,22 @@ export interface CallJourneyEvent {
   ivr?: string;
   selection?: string;
   [key: string]: unknown;
+}
+
+/**
+ * One RTP leg's Asterisk RTPAUDIOQOS, stored per leg as it hangs up (backend call_leg_qos).
+ *   agent   = Asterisk <-> the agent's browser / app / desk phone
+ *   carrier = Asterisk <-> the trunk, i.e. the customer's side
+ */
+export interface CallQosLeg {
+  leg: 'agent' | 'carrier';
+  extension: string | null;
+  channel?: string | null;
+  qos: string;
+  codec?: string | null;
+  media_addr?: string | null;
+  signal_addr?: string | null;
+  connected_seconds?: number | null;
 }
 
 export interface QoSData {

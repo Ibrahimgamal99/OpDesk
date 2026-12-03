@@ -279,7 +279,8 @@
       "rtt": "RTT (round trip time)",
       "packets": "{{count}} packets",
       "customer": "Customer",
-      "packetsPct": "{{count}} packets ({{pct}}%)"
+      "packetsPct": "{{count}} packets ({{pct}}%)",
+      "agent": "Agent"
     },
     "journey": {
       "title": "Call journey",
@@ -345,7 +346,75 @@
     "exportCsv": "Download CSV",
     "exportCsvHint": "Download these calls as a CSV file (up to 50,000 rows)",
     "exportFailed": "Could not download the CSV file.",
-    "speed": "Playback speed: {{rate}}×"
+    "speed": "Playback speed: {{rate}}×",
+    "qr": {
+      "verdict": {
+        "good": "Clear call",
+        "fair": "Some breakups",
+        "poor": "Bad audio",
+        "delay": "Noticeable delay",
+        "none": "Not measured"
+      },
+      "whereShort": {
+        "agent": "agent's internet",
+        "customer": "customer's side",
+        "both": "both sides"
+      },
+      "where": {
+        "agent": "Where the problem was: the agent's internet connection. The customer's side was clean.",
+        "customer": "Where the problem was: the customer's network or the carrier. The agent's connection was clean.",
+        "both": "Problems on both sides: the agent's connection and the customer's side."
+      },
+      "lost": "{{pct}}% lost",
+      "clean": "Clean",
+      "notMeasured": "not measured",
+      "notRecorded": "not recorded",
+      "nodeCall": "Call",
+      "carrier": "carrier",
+      "legend": "Top lane: the agent's voice travelling to the customer. Bottom lane: the customer's voice coming back.",
+      "legendSingle": "Top lane: audio arriving at the PBX. Bottom lane: audio the PBX sent.",
+      "singleNote": "This call is from before both sides were recorded, so these figures are for whichever side hung up first.",
+      "technical": "Technical details",
+      "summary": "Summary",
+      "noProblems": "No problems detected",
+      "mode": "Mode",
+      "overall": "Overall score",
+      "modes": {
+        "transcoding": "Transcoding",
+        "passthrough": "Pass-through",
+        "unknown": "Not recorded"
+      },
+      "colAgent": "Agent",
+      "colCustomer": "Customer",
+      "colCall": "Call (side not recorded)",
+      "name": "Name",
+      "duration": "Duration",
+      "codec": "Codec",
+      "rtt": "Round trip (ms)",
+      "mediaAddr": "Media address",
+      "signalAddr": "Signalling address",
+      "fromPbx": "Audio from PBX",
+      "toPbx": "Audio to PBX",
+      "score": "Score",
+      "loss": "Packet loss %",
+      "packets": "Packet count",
+      "jitter": "Jitter (ms)",
+      "grade": {
+        "good": "Good",
+        "fair": "Fair",
+        "poor": "Poor",
+        "none": ""
+      },
+      "dir": {
+        "agentToPbx": "Agent to PBX",
+        "pbxToAgent": "PBX to agent",
+        "pbxToCustomer": "PBX to customer",
+        "customerToPbx": "Customer to PBX",
+        "toPbx": "To PBX",
+        "fromPbx": "From PBX"
+      },
+      "delayMs": "{{ms}} ms delay"
+    }
   },
   "recordings": {
     "loading": "Loading recordings…",

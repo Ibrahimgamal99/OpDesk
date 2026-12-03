@@ -361,6 +361,37 @@ export interface AMIExtensionsMonitorOptions {
 }
 
 /** Real-time Asterisk extension monitor with ChanSpy supervisor features. */
+/** A PJSIP channel's endpoint: PJSIP/1014-00000c76 -> "1014", PJSIP/carrier-00000c77 -> "carrier".
+ *  Null for anything else (Local, ChanSpy, ...). */
+export function pjsipEndpointOf(channel: string | null | undefined): string | null {
+  const m = channel ? /^PJSIP\/(.+)-[0-9a-f]{8}$/i.exec(channel) : null;
+  return m ? m[1] : null;
+}
+
+/**
+ * Which side of a call a PJSIP channel is: an endpoint named by digits is an extension (the
+ * agent's browser, app or desk phone); any other endpoint is a trunk (the customer's side).
+ * Null for anything that is not a PJSIP channel (Local, ChanSpy, ...), which carries no RTP.
+ */
+export function qosLegOfChannel(channel: string): { leg: 'agent' | 'carrier'; extension: string | null } | null {
+  const endpoint = pjsipEndpointOf(channel);
+  if (!endpoint) return null;
+  return /^\d+$/.test(endpoint) ? { leg: 'agent', extension: endpoint } : { leg: 'carrier', extension: null };
+}
+
+/** A PJSIP leg's answer time and what the probe read from Asterisk (see noteLegUp). */
+interface LegMedia {
+  upAt: number;
+  codec: string | null;
+  media_addr: string | null;
+  signal_addr: string | null;
+}
+/** Read a leg's codec/addresses this long after it answers: ICE has nominated its pair by then. */
+const LEG_PROBE_DELAY_MS = 4000;
+/** Safety net for legs whose Hangup never arrived (an AMI reconnect). */
+const LEG_MEDIA_MAX = 500;
+const LEG_MEDIA_TTL_MS = 12 * 3600 * 1000;
+
 export class AMIExtensionsMonitor {
   host: string;
   port: number;
@@ -1663,6 +1694,8 @@ export class AMIExtensionsMonitor {
     const ch = dget(p, 'Channel', '');
     let uniqueid = dget(p, 'Uniqueid', '');
     const cause = dget(p, 'Cause', '');
+    // The leg's RTPAUDIOQOS VarSet comes just before its Hangup; keep the probe a moment longer.
+    if (this.legMedia.has(ch)) setTimeout(() => this.legMedia.delete(ch), 5000).unref();
 
     log.info(`🔔 Hangup event received: Channel=${ch}, Uniqueid=${uniqueid}, Cause=${cause}`);
 
@@ -2238,6 +2271,8 @@ export class AMIExtensionsMonitor {
       }
       if (state === 'Up' && RE_DEVICE_CHANNEL.test(ch)) this.answeredCh.set(ch, ext);
     }
+    // Agent and carrier legs alike (a trunk channel names no extension).
+    if (state === 'Up') this.noteLegUp(ch);
 
     const callerExt = this.destch2ext.get(ch) ?? null;
     if (callerExt) {
@@ -2276,10 +2311,73 @@ export class AMIExtensionsMonitor {
     }
   }
 
+  /**
+   * Per answered PJSIP leg: when it answered, and its codec / media / signalling address read
+   * from Asterisk a few seconds later (ICE has picked its pair by then). Saved with the leg's
+   * RTPAUDIOQOS at hangup, then dropped.
+   */
+  private readonly legMedia = new Map<string, LegMedia>();
+
+  /** Remember the answer time and, after LEG_PROBE_DELAY_MS, read the leg's codec and addresses. */
+  private noteLegUp(ch: string): void {
+    if (!qosLegOfChannel(ch) || this.legMedia.has(ch)) return;
+    if (this.legMedia.size > LEG_MEDIA_MAX) {
+      const cutoff = Date.now() - LEG_MEDIA_TTL_MS;
+      for (const [k, m] of this.legMedia) if (m.upAt < cutoff) this.legMedia.delete(k);
+    }
+    const entry: LegMedia = { upAt: Date.now(), codec: null, media_addr: null, signal_addr: null };
+    this.legMedia.set(ch, entry);
+    const t = setTimeout(() => {
+      void this.probeLeg(ch, entry);
+    }, LEG_PROBE_DELAY_MS);
+    t.unref();
+  }
+
+  private async probeLeg(ch: string, entry: LegMedia): Promise<void> {
+    const read = async (variable: string): Promise<string | null> => {
+      const resp = await this.sendAsync('Getvar', { Channel: ch, Variable: variable }, 1);
+      if (resp === null || !/Response:\s*Success/i.test(resp)) return null;
+      const m = /^Value:\s*(.*)$/im.exec(resp);
+      return m && m[1].trim() ? m[1].trim() : null;
+    };
+    try {
+      const codec = await read('CHANNEL(audionativeformat)');
+      if (codec === null) return; // hung up before the probe
+      // "(opus)" or "(ulaw|alaw)": keep the first (the one in use) as the raw format name.
+      entry.codec = codec.replace(/[()]/g, '').split('|')[0].trim() || null;
+      entry.media_addr = await read('CHANNEL(rtp,dest)');
+      entry.signal_addr = await read('CHANNEL(pjsip,remote_addr)');
+    } catch (e) {
+      log.debug('Leg probe of %s failed: %s', ch, e);
+    }
+  }
+
+  /** Store one PJSIP leg's RTPAUDIOQOS as an agent or carrier leg (fire-and-forget). */
+  private recordLegQos(p: AmiMessage, ch: string, val: string): void {
+    const leg = qosLegOfChannel(ch);
+    const linkedid = dget(p, 'Linkedid', '');
+    const uniqueid = dget(p, 'Uniqueid', '');
+    if (!leg || !linkedid || !uniqueid || !val.startsWith('ssrc=')) return;
+    const media = this.legMedia.get(ch) ?? null;
+    void dbm.saveCallLegQos({
+      linkedid, uniqueid, channel: ch, leg: leg.leg, extension: leg.extension, qos: val,
+      codec: media?.codec ?? null,
+      media_addr: media?.media_addr ?? null,
+      signal_addr: media?.signal_addr ?? null,
+      connected_seconds: media ? Math.max(0, Math.round((Date.now() - media.upAt) / 1000)) : null,
+    });
+  }
+
   evVarSet(p: AmiMessage, _ts: string): void {
     const ch = dget(p, 'Channel', '');
     const variable = dget(p, 'Variable', '');
     const val = dget(p, 'Value', '');
+    // chan_pjsip sets the channel's own RTPAUDIOQOS once, as that leg hangs up: keep it per leg
+    // (the CDR userfield only ever holds whichever leg hung up first).
+    if (variable === 'RTPAUDIOQOS') {
+      this.recordLegQos(p, ch, val);
+      return;
+    }
     if (!DIALED_VARS.has(variable.toUpperCase())) return;
     const ext = this.resolveExt(ch);
     if (ext && val && val !== ext && meaningful(val)) {

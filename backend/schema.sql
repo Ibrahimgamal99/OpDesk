@@ -560,3 +560,24 @@ CREATE TABLE IF NOT EXISTS audit_log (
     INDEX idx_audit_created (created_at),
     INDEX idx_audit_actor (actor_ext)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Per-leg RTP quality (Asterisk RTPAUDIOQOS), one row per PJSIP leg, captured from the AMI
+-- VarSet chan_pjsip raises on the channel as it hangs up. The CDR userfield keeps only the
+-- leg that hung up first; this keeps the agent leg and the carrier leg apart. codec and the
+-- addresses are read from Asterisk a few seconds after the leg answered (AMI Getvar).
+CREATE TABLE IF NOT EXISTS call_leg_qos (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    linkedid VARCHAR(64) NOT NULL,
+    uniqueid VARCHAR(64) NOT NULL UNIQUE,
+    channel VARCHAR(128) NOT NULL,
+    leg ENUM('agent','carrier') NOT NULL,
+    extension VARCHAR(20) NULL,
+    qos VARCHAR(512) NOT NULL,
+    codec VARCHAR(32) NULL,
+    media_addr VARCHAR(64) NULL,
+    signal_addr VARCHAR(64) NULL,
+    connected_seconds INT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_linkedid (linkedid),
+    INDEX idx_created_at (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
