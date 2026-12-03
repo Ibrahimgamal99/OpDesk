@@ -17,7 +17,7 @@ import { AgentTimelineModal } from './AgentTimelineModal';
 import { AgentCallsModal } from './AgentCallsModal';
 import { todayStr } from './analyticsUtils';
 import { countBy, presentOptions, showFilter } from '../lib/filters';
-import { Dropdown, EmptyState, Page, SearchInput, Toolbar } from './ui';
+import { Dropdown, EmptyState, Page, SearchInput, Toolbar, ButtonGroup } from './ui';
 import { fmtTimer } from '../lib/format';
 import type { DropdownOption } from './ui';
 import '../styles/live.css';
@@ -301,26 +301,16 @@ export function ExtensionsPanel({
       count={rows.length}
       actions={
         <>
-          <div className="ui-segmented" role="group" aria-label={t('extensions.view', 'View')}>
-            <button
-              type="button"
-              className={`btn${view === 'grid' ? ' is-selected' : ''}`}
-              aria-pressed={view === 'grid'}
-              onClick={() => setView('grid')}
-            >
-              <LayoutGrid size={14} />
-              {t('extensions.gridView', 'Grid View')}
-            </button>
-            <button
-              type="button"
-              className={`btn${view === 'list' ? ' is-selected' : ''}`}
-              aria-pressed={view === 'list'}
-              onClick={() => setView('list')}
-            >
-              <List size={14} />
-              {t('extensions.listView', 'List View')}
-            </button>
-          </div>
+          <ButtonGroup<ViewMode>
+            size="md"
+            value={view}
+            onChange={setView}
+            ariaLabel={t('extensions.view', 'View')}
+            options={[
+              { value: 'grid', label: t('extensions.gridView', 'Grid View'), icon: <LayoutGrid size={14} /> },
+              { value: 'list', label: t('extensions.listView', 'List View'), icon: <List size={14} /> },
+            ]}
+          />
           {onSync && (
             <button type="button" className="btn btn-ghost" onClick={onSync} title={t('common.syncAll')}>
               <RefreshCw size={14} />
@@ -509,7 +499,7 @@ function BreakBar({ window: win, ratio, pressure }: { window: number; ratio: num
       aria-label={t('extCard.window', 'Break window {{min}} min', { min: Math.round(win / 60) })}
       title={t('extCard.window', 'Break window {{min}} min', { min: Math.round(win / 60) })}
     >
-      <i style={{ inlineSize: `${Math.round(ratio * 100)}%` }} />
+      <i className="u-fill-x" style={{ '--u-fill': `${Math.round(ratio * 100)}%` } as React.CSSProperties} />
     </span>
   );
 }

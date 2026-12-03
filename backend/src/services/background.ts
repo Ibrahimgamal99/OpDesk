@@ -135,7 +135,6 @@ export function startBackgroundJobs(): void {
   every('Recording retention', 60, DAY_SECONDS, () => recordingRetention());
   void startAggregation().catch((e) => log.warning('analytics aggregation not started: %s', e));
   void startShiftReset().catch((e) => log.warning('shift reset loop not started: %s', e));
-  void import('./report-schedules').then((m) => m.startReportScheduler()).catch((e) => log.warning('report scheduler not started: %s', e));
 }
 
 export function stopBackgroundJobs(): void {
@@ -144,7 +143,6 @@ export function stopBackgroundJobs(): void {
     clearInterval(t);
   }
   started = false;
-  void import('./report-schedules').then((m) => m.stopReportScheduler()).catch(() => undefined);
   void import('./analytics')
     .then((m) => {
       const stop = (m as { stopAggregationLoop?: () => void }).stopAggregationLoop;

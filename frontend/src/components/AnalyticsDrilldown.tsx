@@ -2,16 +2,17 @@ import { useEffect, useState, useCallback } from 'react';
 import { NOT_TALKED, TALKED } from '../lib/callExplore';
 import { useTranslation } from 'react-i18next';
 import {
-  Download, FileSpreadsheet, X, ArrowUpDown, Activity, PhoneCall, PhoneIncoming, PhoneOutgoing, ArrowLeftRight, Layers, User,
+  X, ArrowUpDown, Activity, PhoneCall, PhoneIncoming, PhoneOutgoing, ArrowLeftRight, Layers, User,
 } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import type { AnalyticsDrilldownFacets, AnalyticsDrilldownRecord } from '../types';
 import { fmtSecs, analyticsGet, useAnalyticsFetch, kpiTip } from './analyticsUtils';
-import { Alert, Badge, Card, Dropdown, EmptyState, Pagination, Toolbar, Tooltip, type DropdownOption } from './ui';
+import { Alert, Badge, Card, Dropdown, EmptyState, Pagination, Table, Toolbar, Tooltip, type Column, type DropdownOption } from './ui';
+import { formatCallDate } from './CallLogPanel';
+import { ExportButtons, type ExportFormat } from './ExportButtons';
 import { CALL_STATUS_ORDER, callStatusColor, callStatusLabel } from './callStatus';
 import { CallStatusBadge } from './CallStatusBadge';
 import { presentOptions } from '../lib/filters';
-import { downloadWithAuth } from '../lib/download';
 
 type DrilldownResponse = { calls: AnalyticsDrilldownRecord[]; total: number; facets?: AnalyticsDrilldownFacets };
 
@@ -19,10 +20,6 @@ const PAGE_SIZE = 50;
 /** The most rows the server writes into one export (DRILLDOWN_EXPORT_CAP). */
 const EXPORT_CAP = 100000;
 
-function fmtDate(d: string | null): string {
-  if (!d) return '—';
-  return new Date(d).toLocaleString();
-}
 
 /** A call's direction as the same info pill Call History uses. */
 function DirectionBadge({ direction }: { direction?: string }) {
@@ -60,8 +57,6 @@ interface Props { dateRange: DateRange; initial?: ExploreFilter }
 export function AnalyticsDrilldown({ dateRange, initial }: Props) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
-  const [exporting, setExporting] = useState<'csv' | 'xlsx' | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
 
   // Filters
   const [queue, setQueue] = useState(initial?.queue ?? '');
@@ -164,33 +159,51 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
 
   // Both CSV and XLSX go through the backend export endpoint so the export covers
   // ALL filtered records, not just the current page that the table is showing.
-  async function downloadExport(format: 'csv' | 'xlsx') {
-    setExporting(format);
-    setExportError(null);
-    try {
-      const params = new URLSearchParams({
-        format,
-        date_from: dateRange.from,
-        date_to: dateRange.to,
-      });
-      if (queue)       params.set('queue', queue);
-      if (agent)       params.set('agent', agent);
-      if (direction)   params.set('direction', direction);
-      if (disposition) params.set('disposition', disposition);
-      if (app)         params.set('app', app);
-      addSlice(params);
-      await downloadWithAuth(`/api/analytics/export?${params}`, `analytics_${dateRange.from}_${dateRange.to}.${format}`);
-    } catch {
-      setExportError(t('common.exportFailed', 'Export failed. Please try again.'));
-    } finally {
-      setExporting(null);
-    }
-  }
-
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // The export covers ALL filtered records (the backend reads them), not just this page.
+  const exportUrl = (format: ExportFormat) => {
+    const params = new URLSearchParams({ format, date_from: dateRange.from, date_to: dateRange.to });
+    if (queue)       params.set('queue', queue);
+    if (agent)       params.set('agent', agent);
+    if (direction)   params.set('direction', direction);
+    if (disposition) params.set('disposition', disposition);
+    if (app)         params.set('app', app);
+    addSlice(params);
+    return `/api/analytics/export?${params}`;
+  };
 
   const tip = (key: string, label: string, text: string, formula?: string) =>
     <Tooltip {...kpiTip(t, key, label, undefined, { text, formula })} />;
+
+  const columns: Column<AnalyticsDrilldownRecord>[] = [
+    { key: 'date', header: t('analytics.drilldown.date', 'Date'), primary: true,
+      cell: (r) => { if (!r.calldate) return '—'; const d = formatCallDate(r.calldate, t); return <span className="u-nowrap">{d.date} <span className="u-mono">{d.time}</span></span>; } },
+    { key: 'direction', header: t('fields.direction', 'Direction'), cell: (r) => <DirectionBadge direction={r.direction} /> },
+    { key: 'src', header: t('analytics.drilldown.src', 'Caller'), cell: (r) => <span className="cl-phone">{r.src || '—'}</span> },
+    { key: 'dst', header: t('analytics.drilldown.dst', 'Destination'), cell: (r) => <span className="cl-phone">{r.dst || '—'}</span> },
+    { key: 'queue', header: t('fields.queue', 'Queue'), cell: (r) => r.queue_extension || '—' },
+    { key: 'agent', header: t('fields.agent', 'Agent'), cell: (r) => r.agent_extension || <span className="u-fg-muted">—</span> },
+    { key: 'duration', align: 'end', label: t('fields.duration', 'Duration'),
+      header: <span className="u-inline-row u-gap-1">{t('fields.duration', 'Duration')}{tip('analytics.tip.drilldown.duration', t('fields.duration', 'Duration'), 'How long the whole call lasted, ringing included.')}</span>,
+      cell: (r) => fmtSecs(r.duration) },
+    { key: 'talk', align: 'end', label: t('analytics.drilldown.talk', 'Talk'),
+      header: <span className="u-inline-row u-gap-1">{t('analytics.drilldown.talk', 'Talk')}{tip('analytics.tip.drilldown.talk', t('analytics.drilldown.talk', 'Talk'), 'How long the two people were actually connected.')}</span>,
+      cell: (r) => fmtSecs(r.talk) },
+    { key: 'wait', align: 'end', label: t('analytics.drilldown.waitTime'),
+      header: <span className="u-inline-row u-gap-1">{t('analytics.drilldown.waitTime')}{tip('analytics.tip.drilldown.wait', t('analytics.drilldown.waitTime'), 'How long the caller waited before someone picked up. Queue calls only.', 'duration − talk')}</span>,
+      cell: (r) => fmtSecs(r.wait_secs) },
+    { key: 'status', label: t('common.status', 'Status'),
+      header: <span className="u-inline-row u-gap-1">{t('common.status', 'Status')}{tip('analytics.tip.drilldown.status', t('common.status', 'Status'), 'How the call ended, in the same words Call History uses.')}</span>,
+      cell: (r) => <CallStatusBadge status={r.status || r.disposition} /> },
+    { key: 'sla', label: t('analytics.drilldown.slaMet'),
+      header: <span className="u-inline-row u-gap-1">{t('analytics.drilldown.slaMet')}{tip('analytics.tip.drilldown.slaMet', t('analytics.drilldown.slaMet'), 'Whether this queue call was picked up in time.')}</span>,
+      // The SLA applies to an answered queue call and nothing else.
+      cell: (r) => (r.queue_extension && r.status === 'ANSWERED'
+        ? <Badge tone={r.sla_met ? 'success' : 'danger'}>{r.sla_met ? t('analytics.drilldown.slaMet') : t('analytics.drilldown.slaFailed')}</Badge>
+        : <span className="u-fg-muted">—</span>) },
+  ];
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
 
   return (
     <div className="u-col u-gap-4">
@@ -282,30 +295,10 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
           </>
         }
         actions={
-          <>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => downloadExport('csv')}
-              disabled={exporting !== null || total === 0}
-            >
-              <Download size={14} />
-              {exporting === 'csv' ? t('common.exporting') : t('analytics.drilldown.exportCsv')}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => downloadExport('xlsx')}
-              disabled={exporting !== null || total === 0}
-            >
-              <FileSpreadsheet size={14} />
-              {exporting === 'xlsx' ? t('common.exporting') : t('analytics.drilldown.exportXlsx')}
-            </button>
-          </>
+          <ExportButtons href={exportUrl} filename={(f) => `analytics_${dateRange.from}_${dateRange.to}.${f}`} disabled={total === 0} size="md" />
         }
       />
 
-      {exportError && <Alert onDismiss={() => setExportError(null)}>{exportError}</Alert>}
       {total > EXPORT_CAP && (
         <Alert tone="info">
           {t('analytics.drilldown.exportCapped', {
@@ -329,79 +322,14 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
         ) : calls.length === 0 ? (
           <EmptyState size="sm" icon={PhoneCall} title={t('analytics.empty', 'No calls for this period')} />
         ) : (
-          <div className="an-table-wrap">
-            <table className="an-table">
-              <thead>
-                <tr>
-                  <th className="sticky">{t('analytics.drilldown.date', 'Date')}</th>
-                  <th>{t('fields.direction', 'Direction')}</th>
-                  <th>{t('analytics.drilldown.src', 'Caller')}</th>
-                  <th>{t('analytics.drilldown.dst', 'Destination')}</th>
-                  <th>{t('fields.queue', 'Queue')}</th>
-                  <th>{t('fields.agent', 'Agent')}</th>
-                  <th className="num">
-                    {t('fields.duration', 'Duration')}
-                    {tip('analytics.tip.drilldown.duration', t('fields.duration', 'Duration'),
-                      'How long the whole call lasted, ringing included.')}
-                  </th>
-                  <th className="num">
-                    {t('analytics.drilldown.talk', 'Talk')}
-                    {tip('analytics.tip.drilldown.talk', t('analytics.drilldown.talk', 'Talk'),
-                      'How long the two people were actually connected.')}
-                  </th>
-                  <th className="num">
-                    {t('analytics.drilldown.waitTime')}
-                    {tip('analytics.tip.drilldown.wait', t('analytics.drilldown.waitTime'),
-                      'How long the caller waited before someone picked up. Queue calls only.', 'duration − talk')}
-                  </th>
-                  <th>
-                    {t('common.status', 'Status')}
-                    {tip('analytics.tip.drilldown.status', t('common.status', 'Status'),
-                      'How the call ended, in the same words Call History uses.')}
-                  </th>
-                  <th>
-                    {t('analytics.drilldown.slaMet')}
-                    {tip('analytics.tip.drilldown.slaMet', t('analytics.drilldown.slaMet'),
-                      'Whether this queue call was picked up in time.')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {calls.map((r, i) => (
-                  <tr key={`${r.linkedid}-${i}`}>
-                    <td className="sticky muted u-nowrap u-text-sm">
-                      {fmtDate(r.calldate)}
-                    </td>
-                    <td>
-                      <DirectionBadge direction={r.direction} />
-                    </td>
-                    <td className="an-tnum">{r.src}</td>
-                    <td className="an-tnum">{r.dst}</td>
-                    <td>{r.queue_extension || '—'}</td>
-                    <td className={r.agent_extension ? undefined : 'muted'}>
-                      {r.agent_extension || '—'}
-                    </td>
-                    <td className="num">{fmtSecs(r.duration)}</td>
-                    <td className="num">{fmtSecs(r.talk)}</td>
-                    <td className="num">{fmtSecs(r.wait_secs)}</td>
-                    <td>
-                      <CallStatusBadge status={r.status || r.disposition} />
-                    </td>
-                    <td>
-                      {/* The SLA applies to an answered queue call and nothing else. */}
-                      {r.queue_extension && r.status === 'ANSWERED' ? (
-                        <Badge tone={r.sla_met ? 'success' : 'danger'}>
-                          {r.sla_met ? t('analytics.drilldown.slaMet') : t('analytics.drilldown.slaFailed')}
-                        </Badge>
-                      ) : (
-                        <Badge>—</Badge>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table
+            columns={columns}
+            rows={calls}
+            rowKey={(r, i) => `${r.linkedid}-${i}`}
+            caption={t('analytics.drilldown.title', 'Drilldown explorer')}
+            framed
+            stickyHeader
+          />
         )}
       </Card>
     </div>

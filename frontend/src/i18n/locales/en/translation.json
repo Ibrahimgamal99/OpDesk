@@ -1231,8 +1231,7 @@
       "callers": "Callers & lines",
       "quality": "Call quality",
       "people": "People",
-      "activity": "Activity",
-      "reports": "Reports"
+      "activity": "Activity & adherence"
     },
     "period": {
       "last7": "Last 7 days",
@@ -1613,7 +1612,10 @@
       "time": "Time",
       "stillIn": "Still in",
       "queueLogin": "Logged into queues",
-      "title": "Activity"
+      "title": "Activity & adherence",
+      "productiveShort": "Productive",
+      "summary": "Summary",
+      "breakPart": "break {{t}}"
     },
     "service": {
       "answered": "Answered by wait",
@@ -1691,75 +1693,6 @@
       "title": "Queue intervals",
       "history": "Queue login and pause history",
       "noHistory": "No queue logins or pauses in this period"
-    },
-    "schedules": {
-      "saved": "Schedule saved.",
-      "saveFailed": "The schedule was not saved.",
-      "sendFailed": "The report was not sent.",
-      "deleteTitle": "Delete this schedule?",
-      "name": "Name",
-      "reports": "Reports",
-      "when": "When",
-      "recipients": "Recipients",
-      "last": "Last sent",
-      "ok": "Sent",
-      "failed": "Failed",
-      "next": "Next",
-      "enabled": "On",
-      "sendNow": "Send now",
-      "title": "Scheduled reports",
-      "desc": "Excel reports sent by email on a schedule, built with the owner’s access at every send.",
-      "new": "New schedule",
-      "none": "No scheduled reports yet",
-      "noneHint": "Create one to email figures to your team every day, week or month.",
-      "edit": "Edit schedule",
-      "namePh": "Weekly team summary",
-      "period": {
-        "previous_day": "Yesterday",
-        "previous_week": "Last week (Mon–Sun)",
-        "previous_month": "Last month",
-        "month_to_date": "This month so far",
-        "last_7_days": "Last 7 days",
-        "last_30_days": "Last 30 days"
-      },
-      "frequency": "Send",
-      "freq": {
-        "daily": "Every day",
-        "weekly": "Every week",
-        "monthly": "Every month"
-      },
-      "day": "Day",
-      "dayOfMonth": "Day of the month",
-      "dayHint": "A day past the month’s end sends on its last day.",
-      "time": "Time",
-      "recipientsHint": "Email addresses, separated by commas (up to 20).",
-      "enabledLabel": "Send on schedule",
-      "daily": "Every day at {{time}}",
-      "weekly": "Every {{day}} at {{time}}",
-      "monthly": "Day {{day}} of every month at {{time}}",
-      "sent": "“{{name}}” was sent to {{n}} recipients.",
-      "deleteMessage": "“{{name}}” stops being sent. This cannot be undone.",
-      "report": {
-        "people": "People",
-        "distribution": "Distribution",
-        "service": "Service level",
-        "callers": "Callers",
-        "trunks": "Trunks",
-        "transfers": "Transfers",
-        "quality": "Call quality",
-        "activity": "Activity",
-        "intervals": "Queue intervals"
-      },
-      "weekday": {
-        "0": "Sunday",
-        "1": "Monday",
-        "2": "Tuesday",
-        "3": "Wednesday",
-        "4": "Thursday",
-        "5": "Friday",
-        "6": "Saturday"
-      },
-      "periodLabel": "Period"
     },
     "slice": {
       "number": "Number {{v}}",
@@ -2531,5 +2464,10 @@
   "ws": {
     "connected": "Connected to server",
     "notConnected": "Not connected to server"
+  },
+  "export": {
+    "csv": "CSV",
+    "excel": "Excel",
+    "download": "Download as {{format}}"
   }
 }

@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AudioLines, Network, TriangleAlert, Users } from 'lucide-react';
+import { Activity, AudioLines, CircleAlert, CircleCheck, Gauge, Network, TriangleAlert, Users, Waves } from 'lucide-react';
+import { StatCard, StatRow, type Tone } from './FigureCards';
 import type { DateRange } from './analyticsUtils';
 import { fmtPct, kpiTip, rangeLabel } from './analyticsUtils';
-import { Alert, Badge, Card, EmptyState, Loading, Table, Tooltip } from './ui';
-import { PersonName, ReportExport, Segmented, useReport, useSorted, type SortableColumn } from './reportKit';
+import { Alert, Badge, Card, EmptyState, Loading, Table, Tooltip, ButtonGroup } from './ui';
+import { PersonName, ReportExport, useReport, useSorted, type SortableColumn } from './reportKit';
 
 interface Group {
   key: string; legs: number; good: number; fair: number; poor: number; poor_pct: number | null;
@@ -22,6 +23,7 @@ type View = 'extensions' | 'trunks' | 'worst';
 
 const tone = (mes: number | null) => (mes === null ? 'neutral' : mes >= 80 ? 'success' : mes >= 60 ? 'warning' : 'danger');
 const num = (v: number | null, unit = '') => (v === null ? '—' : `${v}${unit}`);
+const mesTone = (mes: number | null) => (mes === null ? '' : mes >= 80 ? 'success' : mes >= 60 ? 'warn' : 'danger') as Tone;
 
 /**
  * Analytics -> Call quality: how the calls sounded, from each leg's RTP report (MES 0-100,
@@ -70,16 +72,15 @@ export function AnalyticsQuality({ dateRange }: { dateRange: DateRange }) {
 
   return (
     <div className="u-col u-gap-4">
-      <div className="an-person-figures">
-        <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.quality.legs', 'Legs')}</span><span className="an-person-figure-value">{s.legs.toLocaleString()}</span></div>
-        <div className="an-person-figure"><span className="an-person-figure-label">MES</span><span className="an-person-figure-value"><Badge tone={tone(s.avg_mes)}>{num(s.avg_mes)}</Badge></span></div>
-        <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.quality.good', 'Good')}</span><span className="an-person-figure-value u-fg-success">{s.good}</span></div>
-        <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.quality.fair', 'Fair')}</span><span className="an-person-figure-value u-fg-warning">{s.fair}</span></div>
-        <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.quality.poor', 'Poor')}</span><span className="an-person-figure-value u-fg-danger">{s.poor}</span>
-          <span className="an-person-figure-hint">{fmtPct(s.poor_pct)}</span></div>
-        <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.quality.jitter', 'Jitter')}</span><span className="an-person-figure-value">{num(s.avg_jitter_ms, ' ms')}</span></div>
-        <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.quality.loss', 'Loss')}</span><span className="an-person-figure-value">{num(s.avg_loss_pct, ' %')}</span></div>
-      </div>
+      <StatRow>
+        <StatCard icon={<AudioLines size={16} />} label={t('analytics.quality.legs', 'Legs')} value={s.legs.toLocaleString()} />
+        <StatCard icon={<Gauge size={16} />} label="MES" value={num(s.avg_mes)} tone={mesTone(s.avg_mes)} />
+        <StatCard icon={<CircleCheck size={16} />} iconTone="success" label={t('analytics.quality.good', 'Good')} value={s.good.toLocaleString()} />
+        <StatCard icon={<CircleAlert size={16} />} iconTone="warn" label={t('analytics.quality.fair', 'Fair')} value={s.fair.toLocaleString()} />
+        <StatCard icon={<TriangleAlert size={16} />} iconTone="danger" label={t('analytics.quality.poor', 'Poor')} value={s.poor.toLocaleString()} desc={fmtPct(s.poor_pct)} tone={s.poor ? 'danger' : ''} />
+        <StatCard icon={<Activity size={16} />} label={t('analytics.quality.jitter', 'Jitter')} value={num(s.avg_jitter_ms, ' ms')} />
+        <StatCard icon={<Waves size={16} />} label={t('analytics.quality.loss', 'Loss')} value={num(s.avg_loss_pct, ' %')} />
+      </StatRow>
       <Card
         icon={view === 'trunks' ? Network : view === 'worst' ? TriangleAlert : Users}
         title={
@@ -94,7 +95,7 @@ export function AnalyticsQuality({ dateRange }: { dateRange: DateRange }) {
         actions={<ReportExport report="quality" dateRange={dateRange} />}
       >
         <div className="u-col u-gap-3">
-          <Segmented<View> value={view} onChange={setView} label={title} options={[
+          <ButtonGroup<View> value={view} onChange={setView} ariaLabel={title} options={[
             { value: 'extensions', label: t('analytics.quality.byExtension', 'By extension') },
             { value: 'trunks', label: t('analytics.quality.byTrunk', 'By trunk') },
             { value: 'worst', label: t('analytics.quality.worst', 'Worst calls') },

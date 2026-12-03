@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, RefreshCw, Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, messageOf } from '../lib/api';
-import { Alert, Card, Loading, SortableList } from './ui';
+import { Alert, Card, Loading, SortableList, Checkbox } from './ui';
 import type { SectionCard } from './SettingsPanel';
 
 /** GET/PUT /api/codecs. */
@@ -121,15 +121,12 @@ export function CodecSettings({ card, onLoaded }: CodecSettingsProps) {
           // The last codec on cannot be unticked: with none, no extension can call.
           const isLast = r.enabled && enabled.length === 1;
           return (
-            <label className="u-row u-gap-2 u-pointer">
-              <input
-                type="checkbox"
-                checked={r.enabled}
-                disabled={saving || isLast}
-                onChange={e => setRows(rows.map(x => (x.name === r.name ? { ...x, enabled: e.target.checked } : x)))}
-              />
-              <span dir="ltr">{r.name}</span>
-            </label>
+            <Checkbox
+              checked={r.enabled}
+              disabled={saving || isLast}
+              onChange={(on) => setRows(rows.map(x => (x.name === r.name ? { ...x, enabled: on } : x)))}
+              label={<span dir="ltr">{r.name}</span>}
+            />
           );
         }}
       />

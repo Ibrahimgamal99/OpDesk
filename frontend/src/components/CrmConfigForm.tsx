@@ -8,8 +8,7 @@ import type { TFunction } from 'i18next';
 import { fetchWithAuth } from '../auth';
 import { api, messageFrom, toApiError } from '../lib/api';
 import {
-  AdvancedSection, Alert, Badge, Card, Dropdown, EmptyState, FormField, FormRow, FormSection, Loading, Tabs, Toggle,
-} from './ui';
+  AdvancedSection, Alert, Badge, Card, Dropdown, EmptyState, FormField, FormRow, FormSection, Loading, Tabs, Toggle, ButtonGroup } from './ui';
 import type { SectionCard } from './SettingsPanel';
 
 export interface CRMConfig {
@@ -738,22 +737,14 @@ export function CrmSettings({ card, onLoaded }: CrmSettingsProps) {
                         <FormSection title={t('settings.crm.delivery', 'Delivery')} first>
                           <FormRow single>
                             <FormField label={t('settings.crm.pushDirections', 'Push these call directions')}>
-                              <div className="ui-segmented" role="group" aria-label={t('settings.crm.pushDirections', 'Push these call directions')}>
-                                {CRM_DIRECTIONS.map(({ key, i18n, label, Icon }) => {
-                                  const isOn = config[key] !== false;
-                                  return (
-                                    <button
-                                      type="button"
-                                      key={key}
-                                      className={`btn${isOn ? ' is-selected' : ''}`}
-                                      aria-pressed={isOn}
-                                      onClick={() => updateConfig({ [key]: !isOn } as Partial<CRMConfig>)}
-                                    >
-                                      <Icon size={14} />{t(i18n, label)}
-                                    </button>
-                                  );
-                                })}
-                              </div>
+                              <ButtonGroup<(typeof CRM_DIRECTIONS)[number]['key']>
+                                multiple
+                                size="md"
+                                ariaLabel={t('settings.crm.pushDirections', 'Push these call directions')}
+                                value={CRM_DIRECTIONS.filter(({ key }) => config[key] !== false).map(({ key }) => key)}
+                                onChange={(on) => updateConfig(Object.fromEntries(CRM_DIRECTIONS.map(({ key }) => [key, on.includes(key)])) as Partial<CRMConfig>)}
+                                options={CRM_DIRECTIONS.map(({ key, i18n, label, Icon }) => ({ value: key, label: t(i18n, label), icon: <Icon size={14} /> }))}
+                              />
                               {activeDirections.length === 0 && (
                                 <Alert tone="warning" variant="inline" className="u-mt-2">
                                   {t('settings.crm.noDirections', 'No direction selected — nothing will be pushed.')}

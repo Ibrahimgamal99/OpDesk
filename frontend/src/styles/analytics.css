@@ -898,33 +898,7 @@
   min-width: 0;
 }
 .an-person-title h2 { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-semibold); }
-.an-person-figures {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: var(--space-3);
-}
-.an-person-figure {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  min-width: 0;
-}
-.an-person-figure-label {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  font-weight: var(--weight-semibold);
-}
-.an-person-figure-value {
-  font-size: var(--text-xl);
-  font-weight: var(--weight-semibold);
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
-.an-person-figure-hint { font-size: var(--text-xs); color: var(--text-muted); }
+
 
 /* Reports: the schedule form's report checklist. */
 .an-schedule-reports {
@@ -939,7 +913,7 @@
   .ui-segmented, .ui-tabs, .an-tod { display: none !important; }
   .main-content { margin: 0 !important; padding: 0 !important; }
   body { background: #fff !important; }
-  .card, .an-person-figure { break-inside: avoid; box-shadow: none !important; }
+  .card, .dcard { break-inside: avoid; box-shadow: none !important; }
   .an-panel { overflow: visible !important; }
 }
 
@@ -958,7 +932,6 @@
   .an-sticky-first thead th:first-child { background: var(--bg-secondary); }
   .an-sticky-first tbody tr:hover td:first-child { background: var(--bg-hover); }
 }
-.an-schedule-reports label { text-transform: none; letter-spacing: normal; font-weight: var(--weight-normal, 400); color: var(--text-primary); }
 /* On a phone a long view switch wraps instead of running off the screen. */
 @media (max-width: 768px) {
   .an-tab-content .ui-segmented { flex-wrap: wrap; max-width: 100%; }

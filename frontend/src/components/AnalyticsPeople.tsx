@@ -6,11 +6,11 @@ import {
 import { BarChart3, Users } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import { fmtPct, fmtSecs, kpiTip, rangeLabel, useCountInternal } from './analyticsUtils';
-import { Alert, Badge, Card, Dropdown, EmptyState, Loading, SearchInput, Table, Tooltip } from './ui';
+import { Alert, Badge, Card, Dropdown, EmptyState, Loading, SearchInput, Table, Tooltip, ButtonGroup } from './ui';
 import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import { NOT_TALKED, TALKED } from '../lib/callExplore';
 import {
-  CallsLink, PersonName, ReportExport, Segmented, tipHeader, useReport, useSorted,
+  CallsLink, PersonName, ReportExport, tipHeader, useReport, useSorted,
   type PersonKind, type SortableColumn,
 } from './reportKit';
 
@@ -186,10 +186,10 @@ export function AnalyticsPeople({ dateRange, onOpenPerson }: { dateRange: DateRa
       >
         <div className="u-col u-gap-3">
           <div className="u-row u-gap-2 u-wrap">
-            <Segmented<KindFilter>
+            <ButtonGroup<KindFilter>
               value={kind}
               onChange={setKind}
-              label={t('analytics.people.kindFilter', 'Show')}
+              ariaLabel={t('analytics.people.kindFilter', 'Show')}
               options={[
                 { value: 'all', label: t('analytics.people.all', { defaultValue: 'All ({{n}})', n: all.length }) },
                 { value: 'agent', label: t('analytics.people.agents', { defaultValue: 'Agents ({{n}})', n: agents }) },

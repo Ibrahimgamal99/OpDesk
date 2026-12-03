@@ -912,10 +912,15 @@ export async function computeActivity(
       queue_login_secs: int0(a.queue_login_secs),
       available_secs: int0(a.available_secs),
       idle_secs: int0(a.idle_secs),
+      idle_dnd_secs: int0(a.idle_dnd_secs),
       on_call_secs: int0(a.on_call_secs),
       wrap_secs: int0(a.wrap_secs),
       not_ready_secs: int0(a.not_ready_secs),
+      // The unpaid part of paused: reasons not marked productive (lunch, a personal break).
+      break_secs: int0(a.break_secs),
       dnd_secs: int0(a.dnd_secs),
+      outbound_calls: int0(a.outbound_calls),
+      outbound_talk_secs: int0(a.outbound_talk_secs),
       occupancy_pct: a.occupancy_pct ?? null,
       pause_pct: pct(int0(a.not_ready_secs), int0(a.logged_in_secs)),
       ring_no_answer: f.rona,
@@ -929,8 +934,8 @@ export async function computeActivity(
     people.push({
       extension: ext, name: names[ext] && names[ext] !== ext ? names[ext] : '', kind: membership.has(ext) ? 'agent' : 'extension',
       first_login: null, last_logout: null, logged_in: false, sessions: 0, registered_secs: 0, logged_in_secs: 0,
-      queue_login_secs: 0, available_secs: 0, idle_secs: 0, on_call_secs: 0, wrap_secs: 0, not_ready_secs: 0, dnd_secs: 0,
-      occupancy_pct: null, pause_pct: null, ring_no_answer: f.rona, rejected: f.rejected, pauses_by_reason: {},
+      queue_login_secs: 0, available_secs: 0, idle_secs: 0, idle_dnd_secs: 0, on_call_secs: 0, wrap_secs: 0, not_ready_secs: 0,
+      break_secs: 0, dnd_secs: 0, outbound_calls: 0, outbound_talk_secs: 0, occupancy_pct: null, pause_pct: null, ring_no_answer: f.rona, rejected: f.rejected, pauses_by_reason: {},
     });
   }
   return { people, reasons };
@@ -1138,13 +1143,13 @@ export const REPORTS: Record<string, ReportDef> = {
     },
   },
   activity: {
-    title: 'Activity',
+    title: 'Activity and adherence',
     build: (p, _q, a) => computeActivity(p.dateFrom, p.dateTo, a),
     tables: (d) => {
       const reasons = (d.reasons ?? []) as Row[];
       const cols = ['extension', 'name', 'kind', 'first_login', 'last_logout', 'sessions', 'registered_secs', 'logged_in_secs',
-        'queue_login_secs', 'available_secs', 'idle_secs', 'on_call_secs', 'wrap_secs', 'not_ready_secs', 'dnd_secs',
-        'occupancy_pct', 'pause_pct', 'ring_no_answer', 'rejected'];
+        'queue_login_secs', 'available_secs', 'idle_secs', 'idle_dnd_secs', 'on_call_secs', 'wrap_secs', 'not_ready_secs',
+        'break_secs', 'dnd_secs', 'outbound_calls', 'outbound_talk_secs', 'occupancy_pct', 'pause_pct', 'ring_no_answer', 'rejected'];
       return [{
         sheet: 'Activity',
         rows: [

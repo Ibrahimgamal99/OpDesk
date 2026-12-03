@@ -6,11 +6,11 @@ import {
 import { BarChart3, Clock, Hourglass, PhoneOff, Signpost, Timer } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import { fmtPct, fmtSecs, kpiTip, rangeLabel } from './analyticsUtils';
-import { Alert, Card, Dropdown, EmptyState, Loading, Table, Tooltip, type Column } from './ui';
+import { Alert, Card, Dropdown, EmptyState, Loading, Table, Tooltip, type Column, ButtonGroup } from './ui';
 import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import { callStatusLabel } from './callStatus';
 import { TALKED, useOpenCalls, type CallFilter } from '../lib/callExplore';
-import { CallsLink, ReportExport, Segmented, useReport } from './reportKit';
+import { CallsLink, ReportExport, useReport } from './reportKit';
 
 type By = 'hour' | 'dow' | 'day' | 'week' | 'month' | 'did';
 
@@ -152,10 +152,10 @@ export function AnalyticsTraffic({ dateRange }: { dateRange: DateRange }) {
       >
         <div className="u-col u-gap-3">
           <div className="u-row u-gap-3 u-wrap an-dist-controls">
-            <Segmented<By>
+            <ButtonGroup<By>
               value={by}
               onChange={setBy}
-              label={t('analytics.dist.by', 'Group by')}
+              ariaLabel={t('analytics.dist.by', 'Group by')}
               options={(['hour', 'dow', 'day', 'week', 'month', 'did'] as By[]).map((v) => ({ value: v, label: t(`analytics.dist.${v}`, v === 'did' ? 'Line (DID)' : v) }))}
             />
             {dids.length > 0 && (

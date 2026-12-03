@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Activity, AudioLines, BarChart3, CalendarClock, Clock, LayoutDashboard, Users, ListFilter, Layers, PhoneIncoming, UserCheck } from 'lucide-react';
+import { Activity, AudioLines, BarChart3, Clock, LayoutDashboard, Users, ListFilter, Layers, PhoneIncoming } from 'lucide-react';
 import { Page, Tabs } from './ui';
 import '../styles/analytics.css';
 import { AnalyticsOverview } from './AnalyticsOverview';
@@ -12,8 +12,6 @@ import { AnalyticsTraffic } from './AnalyticsTraffic';
 import { AnalyticsCallers } from './AnalyticsCallers';
 import { AnalyticsQuality } from './AnalyticsQuality';
 import { AnalyticsActivity } from './AnalyticsActivity';
-import { AnalyticsSchedules } from './AnalyticsSchedules';
-import { AdherenceTypeFilterDropdown, AnalyticsAdherence, type AdherenceTypeFilter } from './AnalyticsAdherence';
 import { AnalyticsDrilldown, type ExploreFilter } from './AnalyticsDrilldown';
 import { PageRange } from './PageRange';
 import { AnalyticsMyPerformance } from './AnalyticsMyPerformance';
@@ -22,8 +20,8 @@ import { type DateRange } from './analyticsUtils';
 
 export type { DateRange };
 export type AnalyticsTab =
-  | 'overview' | 'traffic' | 'queues' | 'people' | 'activity' | 'adherence' | 'callers' | 'quality' | 'drilldown' | 'reports';
-const TABS: readonly AnalyticsTab[] = ['overview', 'traffic', 'queues', 'people', 'activity', 'adherence', 'callers', 'quality', 'drilldown', 'reports'];
+  | 'overview' | 'traffic' | 'queues' | 'people' | 'activity' | 'callers' | 'quality' | 'drilldown';
+const TABS: readonly AnalyticsTab[] = ['overview', 'traffic', 'queues', 'people', 'activity', 'callers', 'quality', 'drilldown'];
 
 interface AnalyticsPanelProps {
   dateRange: DateRange;
@@ -53,12 +51,13 @@ function TeamAnalytics({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
   const { t } = useTranslation();
   const [tab, setTabState] = useState<AnalyticsTab>(() => {
     const asked = new URLSearchParams(window.location.search).get('tab') as AnalyticsTab | null;
+    // Adherence is a view of Activity now: an old link to it lands there.
+    if ((asked as string) === 'adherence') return 'activity';
     return asked && TABS.includes(asked) ? asked : 'overview';
   });
   // One person's page, opened from People or Activity; any tab change closes it.
   const [person, setPerson] = useState<string | null>(null);
   const setTab = (k: AnalyticsTab) => { setPerson(null); setTabState(k); };
-  const [adherenceType, setAdherenceType] = useState<AdherenceTypeFilter>('all');
   // A clicked figure opens the drilldown on the calls behind it; the counter remounts the
   // drilldown so each click starts from that figure's filters.
   const [explore, setExplore] = useState<{ filter: ExploreFilter; n: number }>({ filter: {}, n: 0 });
@@ -100,10 +99,8 @@ function TeamAnalytics({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
     { key: 'callers',   label: t('analytics.nav.callers', 'Callers & lines'), icon: <PhoneIncoming size={14} /> },
     { key: 'quality',   label: t('analytics.nav.quality', 'Call quality'), icon: <AudioLines size={14} /> },
     { key: 'people',    label: t('analytics.nav.people', 'People'), icon: <Users size={14} /> },
-    { key: 'activity',  label: t('analytics.nav.activity', 'Activity'), icon: <Activity size={14} /> },
-    { key: 'adherence', label: t('analytics.nav.adherence'), icon: <UserCheck size={14} /> },
+    { key: 'activity',  label: t('analytics.nav.activity', 'Activity & adherence'), icon: <Activity size={14} /> },
     { key: 'drilldown', label: t('analytics.nav.drilldown'), icon: <ListFilter size={14} /> },
-    { key: 'reports',   label: t('analytics.nav.reports', 'Reports'), icon: <CalendarClock size={14} /> },
   ];
 
   return (
@@ -116,7 +113,6 @@ function TeamAnalytics({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
       // so it sits with the page's identity in the header.
       scope={
         <>
-          {tab === 'adherence' && <AdherenceTypeFilterDropdown value={adherenceType} onChange={setAdherenceType} />}
           <PageRange value={dateRange} onChange={onDateRangeChange} />
         </>
       }
@@ -131,9 +127,7 @@ function TeamAnalytics({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
           {tab === 'quality'   && <AnalyticsQuality   dateRange={dateRange} />}
           {tab === 'people'    && <AnalyticsPeople    dateRange={dateRange} onOpenPerson={setPerson} />}
           {tab === 'activity'  && <AnalyticsActivity  dateRange={dateRange} onOpenPerson={setPerson} />}
-          {tab === 'adherence' && <AnalyticsAdherence dateRange={dateRange} typeFilter={adherenceType} />}
           {tab === 'drilldown' && <AnalyticsDrilldown key={explore.n} dateRange={dateRange} initial={explore.filter} />}
-          {tab === 'reports'   && <AnalyticsSchedules />}
         </>
       )}
     </Page>

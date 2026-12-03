@@ -5,7 +5,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../auth';
-import { Modal, Alert, Badge, Card, EmptyState, FormField, FormRow, Loading, Table, useConfirm } from './ui';
+import { Modal, Alert, Badge, Card, EmptyState, FormField, FormRow, Loading, Table, useConfirm, Checkbox } from './ui';
 import type { SectionCard } from './SettingsPanel';
 import type { ApiKey } from '../types';
 import { raiseFor, toApiError } from '../lib/api';
@@ -123,18 +123,20 @@ function ScopesChecklist({ available, value, onChange }: {
             </button>
             <div className="apikey-scope-grid">
               {group.scopes.map(scope => (
-                <label key={scope} className="u-row u-gap-2 u-pointer u-py-1">
-                  <input
-                    type="checkbox"
-                    className="u-flex-none u-pointer"
-                    checked={set.has(scope)}
-                    onChange={() => toggle(scope)}
-                  />
-                  <span className="u-text-sm u-fg-secondary">
-                    {SCOPE_LABELS[scope] ? t(SCOPE_LABELS[scope].key, SCOPE_LABELS[scope].label) : scope}
-                  </span>
-                  <span className="u-text-xs u-fg-muted u-mono">{scope}</span>
-                </label>
+                <Checkbox
+                  key={scope}
+                  className="u-py-1"
+                  checked={set.has(scope)}
+                  onChange={() => toggle(scope)}
+                  label={
+                    <span className="u-row u-gap-2">
+                      <span className="u-text-sm u-fg-secondary">
+                        {SCOPE_LABELS[scope] ? t(SCOPE_LABELS[scope].key, SCOPE_LABELS[scope].label) : scope}
+                      </span>
+                      <span className="u-text-xs u-fg-muted u-mono">{scope}</span>
+                    </span>
+                  }
+                />
               ))}
             </div>
           </div>

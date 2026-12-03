@@ -17,7 +17,7 @@ import type { Queue, QueueMember, QueueEntry, Extension, ActionMessage, AgentSta
 import { memberBucket, memberExtension, memberState, memberStateClass } from './queueMemberState';
 import { AGENT_STATE_META, DEVICE_STATUS_META, StatusBadge, type StatusMeta } from './statusBadge';
 import { fmtTimer, parseClock } from '../lib/format';
-import { Badge, Dropdown, EmptyState, FormField, Modal, Page, SearchInput, Tabs, Toolbar, useConfirm } from './ui';
+import { Badge, Dropdown, EmptyState, FormField, Modal, Page, SearchInput, Tabs, Toolbar, useConfirm, ButtonGroup } from './ui';
 import type { DropdownOption } from './ui';
 import { countBy, presentOptions, showFilter } from '../lib/filters';
 import { getUser } from '../auth';
@@ -548,26 +548,17 @@ export function QueuesPanel({ queues, members, entries, extensions, agentStates,
           </FormField>
           {/* Initial login status: Ready (unpaused) or Not Ready (paused). */}
           <FormField label={t('queues.loginStatus')}>
-            <div className="ui-segmented ui-segmented--block" role="group" aria-label={t('queues.loginStatus')}>
-              <button
-                type="button"
-                className={`btn${!newMemberPaused ? ' is-selected' : ''}`}
-                aria-pressed={!newMemberPaused}
-                onClick={() => setNewMemberPaused(false)}
-              >
-                <Play size={14} />
-                {t('agent.state.ready')}
-              </button>
-              <button
-                type="button"
-                className={`btn${newMemberPaused ? ' is-selected' : ''}`}
-                aria-pressed={newMemberPaused}
-                onClick={() => setNewMemberPaused(true)}
-              >
-                <Pause size={14} />
-                {t('agent.state.notReady')}
-              </button>
-            </div>
+            <ButtonGroup<'ready' | 'paused'>
+              block
+              size="md"
+              value={newMemberPaused ? 'paused' : 'ready'}
+              onChange={(v) => setNewMemberPaused(v === 'paused')}
+              ariaLabel={t('queues.loginStatus')}
+              options={[
+                { value: 'ready', label: t('agent.state.ready'), icon: <Play size={14} /> },
+                { value: 'paused', label: t('agent.state.notReady'), icon: <Pause size={14} /> },
+              ]}
+            />
           </FormField>
           {newMemberPaused && (
             <FormField label={t('queues.pauseReason', 'Reason')} required>
