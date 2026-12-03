@@ -1403,6 +1403,9 @@
       "takenBy": "Taken by {{id}}",
       "callCount_one": "{{count}} call",
       "callCount_other": "{{count}} calls"
+    },
+    "explore": {
+      "show": "Show these calls"
     }
   },
   "agent": {

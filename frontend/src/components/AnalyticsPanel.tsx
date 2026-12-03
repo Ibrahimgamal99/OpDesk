@@ -7,7 +7,7 @@ import { AnalyticsOverview } from './AnalyticsOverview';
 import { AnalyticsQueues } from './AnalyticsQueues';
 import { AnalyticsAgents } from './AnalyticsAgents';
 import { AdherenceTypeFilterDropdown, AnalyticsAdherence, type AdherenceTypeFilter } from './AnalyticsAdherence';
-import { AnalyticsDrilldown } from './AnalyticsDrilldown';
+import { AnalyticsDrilldown, type ExploreFilter } from './AnalyticsDrilldown';
 import { PageRange } from './PageRange';
 import { type DateRange } from './analyticsUtils';
 
@@ -23,6 +23,13 @@ export function AnalyticsPanel({ dateRange, onDateRangeChange }: AnalyticsPanelP
   const { t } = useTranslation();
   const [tab, setTab] = useState<AnalyticsTab>('overview');
   const [adherenceType, setAdherenceType] = useState<AdherenceTypeFilter>('all');
+  // A clicked figure opens the drilldown on the calls behind it; the counter remounts the
+  // drilldown so each click starts from that figure's filters.
+  const [explore, setExplore] = useState<{ filter: ExploreFilter; n: number }>({ filter: {}, n: 0 });
+  const openExplore = (filter: ExploreFilter) => {
+    setExplore((e) => ({ filter, n: e.n + 1 }));
+    setTab('drilldown');
+  };
 
   const tabs = [
     { key: 'overview',  label: t('analytics.nav.overview'),  icon: <LayoutDashboard size={14} /> },
@@ -48,11 +55,11 @@ export function AnalyticsPanel({ dateRange, onDateRangeChange }: AnalyticsPanelP
       }
       tabs={<Tabs tabs={tabs} active={tab} onChange={(k) => setTab(k as AnalyticsTab)} ariaLabel={t('nav.analytics')} />}
     >
-      {tab === 'overview'  && <AnalyticsOverview  dateRange={dateRange} />}
+      {tab === 'overview'  && <AnalyticsOverview  dateRange={dateRange} onExplore={openExplore} />}
       {tab === 'queues'    && <AnalyticsQueues    dateRange={dateRange} />}
       {tab === 'agents'    && <AnalyticsAgents    dateRange={dateRange} />}
       {tab === 'adherence' && <AnalyticsAdherence dateRange={dateRange} typeFilter={adherenceType} />}
-      {tab === 'drilldown' && <AnalyticsDrilldown dateRange={dateRange} />}
+      {tab === 'drilldown' && <AnalyticsDrilldown key={explore.n} dateRange={dateRange} initial={explore.filter} />}
     </Page>
   );
 }

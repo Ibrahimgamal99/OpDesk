@@ -15,6 +15,7 @@ import {
 import { Alert, Card, Tooltip } from './ui';
 import { StatCard, StatRow, VERDICT_TONE, type StatCardProps } from './FigureCards';
 import { DirectionCards, SummaryStats, figuresFromKpis } from './DirectionCards';
+import type { ExploreFilter } from './AnalyticsDrilldown';
 import { AnalyticsExportButton } from './AnalyticsExport';
 
 function delta(a: number | null | undefined, b: number | null | undefined): number | null {
@@ -22,7 +23,11 @@ function delta(a: number | null | undefined, b: number | null | undefined): numb
   return parseFloat((a - b).toFixed(1));
 }
 
-interface Props { dateRange: DateRange }
+interface Props {
+  dateRange: DateRange;
+  /** Opens the drilldown on the calls behind a clicked figure. */
+  onExplore?: (filter: ExploreFilter) => void;
+}
 
 /**
  * Analytics → Overview: the chosen range, top to bottom.
@@ -35,7 +40,7 @@ interface Props { dateRange: DateRange }
  *
  * Every chart has one axis: a rate and a count never share a plot.
  */
-export function AnalyticsOverview({ dateRange }: Props) {
+export function AnalyticsOverview({ dateRange, onExplore }: Props) {
   const { t } = useTranslation();
   const countInternal = useCountInternal();
   const { data, loading, error } = useAnalyticsFetch(
@@ -94,6 +99,7 @@ export function AnalyticsOverview({ dateRange }: Props) {
   const period = rangeLabel(dateRange);
 
   // ── 3. Queue service: how the queue treated the people who waited in it ─────
+  const showCalls = t('analytics.explore.show', 'Show these calls');
   const queueService: StatCardProps[] = [
     {
       icon: <Gauge size={16} />,
@@ -114,6 +120,7 @@ export function AnalyticsOverview({ dateRange }: Props) {
       delta: delta(cur.abandonment_rate, prev?.abandonment_rate),
       good: 'down',
       tone: VERDICT_TONE[abandonVerdict(cur.abandonment_rate)],
+      ...(onExplore ? { onClick: () => onExplore({ direction: 'IN', disposition: 'ABANDONED' }), clickLabel: showCalls } : {}),
     },
     {
       icon: <PhoneOff size={16} />,
@@ -230,8 +237,8 @@ export function AnalyticsOverview({ dateRange }: Props) {
           label={t('analytics.export.trendCsv', 'Daily CSV')}
           title={t('analytics.export.trendTitle', 'Calls per day as a CSV file')} />
       </div>
-      <SummaryStats figures={figures} previous={previous} />
-      <DirectionCards figures={figures} previous={previous} periodLabel={period} />
+      <SummaryStats figures={figures} previous={previous} onExplore={onExplore} />
+      <DirectionCards figures={figures} previous={previous} periodLabel={period} onExplore={onExplore} />
 
       <Card icon={Headset}
             title={chartTitle(t('analytics.overview.queueService', 'Queue service'),

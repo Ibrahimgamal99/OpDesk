@@ -1410,6 +1410,9 @@
       "callCount_many": "{{count}} مكالمة",
       "callCount_zero": "لا مكالمات",
       "callCount_two": "مكالمتان"
+    },
+    "explore": {
+      "show": "عرض هذه المكالمات"
     }
   },
   "agent": {
