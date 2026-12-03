@@ -83,6 +83,13 @@ describe('classifyCdrDirection', () => {
     expect(classifyCdrDirection(QUEUE_CALL[0])).toBe('IN');
     expect(classifyCdrDirection({ src: '100', dst: '01001234567', dcontext: 'from-internal', dstchannel: 'PJSIP/trunk1-1' })).toBe('OUT');
   });
+
+  it('an outbound call whose src is the trunk caller ID is still outbound', () => {
+    // FreePBX rewrote src to the route's caller ID; the origin channel is extension 100's.
+    expect(classifyCdrDirection({
+      src: '0225550100', dst: '01001234567', dcontext: 'from-internal', channel: 'PJSIP/100-00000007', dstchannel: 'PJSIP/carrier-00000008',
+    })).toBe('OUT');
+  });
 });
 
 describe('callLog rows', () => {
@@ -92,6 +99,18 @@ describe('callLog rows', () => {
     first_lastapp: 'Dial', duration: 4, billsec: 0, disposition: 'BUSY', channel: 'Local/100@from-internal-00000000;2',
     recordingfile: null, cnam: '', uniqueid: '1792247515.1', linkedid: '1792247515.0', userfield: '',
     call_journey_count: 1, call_app: 'direct', ...over,
+  });
+
+  it('outbound From is the extension that dialled, not the trunk caller ID in src', async () => {
+    mocked(dbm.getCallLogFromDb).mockResolvedValue([row({
+      src: '0225550100', dst: '01001234567', dcontext: 'from-internal', channel: 'PJSIP/100-00000007',
+      dstchannel: 'PJSIP/carrier-00000008', last_channel: 'PJSIP/carrier-00000008', lastapp: 'Dial', disposition: 'ANSWERED', billsec: 30,
+    })]);
+    mocked(dbm.celHangupsByLinkedid).mockResolvedValue({});
+    const [r] = await callLog({ dateFrom: '2026-10-17' });
+    expect(r.call_type).toBe('OUT');
+    expect(r.src).toBe('100');
+    expect(r.phone_number).toBe('01001234567');
   });
 
   it('status, ended_by and agent from CEL; disposition stays raw', async () => {
