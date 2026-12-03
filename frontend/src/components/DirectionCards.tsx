@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import type { CallLogRecord, ExecutiveKPIResponse, KpiSummary } from '../types';
 import {
-  abandonVerdict, fcrVerdict, fmtPct, fmtSecs, metricTips, perCallRateVerdict, perPersonRateVerdict, slaVerdict,
+  abandonVerdict, fcrVerdict, fmtPct, fmtSecs, metricTips, perCallRateVerdict, perPersonRateVerdict, slaVerdict, useCountInternal,
 } from './analyticsUtils';
 import { FigureCard, StatCard, StatRow, VERDICT_TONE, type Metric, type StatCardProps } from './FigureCards';
 import { callStatusLabel } from './callStatus';
@@ -165,7 +165,10 @@ function directionFromCalls(calls: CallLogRecord[], withTalk = false): Direction
 }
 
 /** An agent's own day from their (extension-scoped) call log. */
-export function figuresFromCalls(calls: CallLogRecord[]): PeriodFigures {
+export function figuresFromCalls(all: CallLogRecord[], countInternal: boolean): PeriodFigures {
+  // Settings -> Analytics "Count internal calls" off: extension-to-extension calls are no part
+  // of the figures, as in the reports.
+  const calls = countInternal ? all : all.filter((c) => c.call_type === 'IN' || c.call_type === 'OUT');
   return {
     all: directionFromCalls(calls),
     internal: calls.filter((c) => c.call_type !== 'IN' && c.call_type !== 'OUT').length,
@@ -199,6 +202,7 @@ export function SummaryStats({ figures: f, previous: p, isAgent, exploreScope }:
   const openCalls = useOpenCalls();
   const opener = (filter: CallFilter) => (openCalls ? () => openCalls({ ...filter, ...exploreScope }) : undefined);
   const tips = metricTips(t);
+  const countInternal = useCountInternal();
   const q = f.queue;
   const missed = f.all.calls - f.all.answered;
 
@@ -207,7 +211,7 @@ export function SummaryStats({ figures: f, previous: p, isAgent, exploreScope }:
       icon: <PhoneCall size={16} />, label: t('metrics.totalCalls'), value: f.all.calls.toLocaleString(),
       onClick: opener({}),
       tip: tips.totalCalls, delta: change(f.all.calls, p?.all.calls),
-      desc: t('dashboard.kpi.totalSplitInternal', {
+      desc: t(countInternal ? 'dashboard.kpi.totalSplitInternal' : 'dashboard.kpi.totalSplit', {
         in: f.inbound.calls.toLocaleString(), out: f.outbound.calls.toLocaleString(), internal: f.internal.toLocaleString(),
       }),
     },

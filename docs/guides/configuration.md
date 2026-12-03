@@ -56,7 +56,7 @@ Settings changes apply **live**, with no restart.
 | Role | Sees and does |
 |---|---|
 | **Admin** | Everything, including Users, Groups, Logs and API keys. |
-| **Supervisor** | The agents and queues in their assigned groups: live panels, queues, call log, recordings, analytics, settings, and listen / whisper / barge if allowed. Can add agents on free extensions under **Teams**; they join the supervisor's groups automatically. |
+| **Supervisor** | The agents and queues in their assigned groups: live panels, queues, call log, recordings, analytics, settings, and listen / whisper / barge if allowed. Sees their team's agents under **Teams**, read-only; only an admin creates or changes users. |
 | **Agent** | Live panels for their own extension plus the agents and queues of the groups they belong to. History (call log, recordings, call journey) is limited to their **own** extension. They also get the contacts phonebook and the softphone. |
 
 Admins create users under **Users** (link a user to an extension to give them a softphone)

@@ -97,15 +97,17 @@ export function memberExtension(iface: string): string | null {
 /**
  * Extension -> the queues it works: queues its OpDesk groups cover, the PBX's static queue
  * members, the live queue members, and the queues it logged into during the period (any
- * queue login makes it an agent, even when the queue itself is unknown).
+ * queue login makes it an agent, even when the queue itself is unknown). With a queue scope
+ * (a supervisor), queues outside it are never named: the person still counts as an agent.
  */
-export async function queueMembership(df: string, dt: string): Promise<Map<string, Set<string>>> {
+export async function queueMembership(df: string, dt: string, allowedQueues: Scope = null): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
+  const seen = allowedQueues == null ? null : new Set([...allowedQueues].map(String));
   const add = (ext: string | null, queue: string) => {
     if (!ext) return;
     let s = out.get(ext);
     if (!s) out.set(ext, (s = new Set()));
-    if (queue) s.add(queue);
+    if (queue && (seen === null || seen.has(queue))) s.add(queue);
   };
   try {
     const rows = await query(
@@ -311,7 +313,7 @@ export async function computePeople(
     trendFrom < df ? A.periodCallLogRows(trendFrom, A.addDaysYmd(df, -1), allowedQueues, allowedAgents) : Promise.resolve([]),
     dbm.getExtensionsFromDb().then((x) => (x ?? []).map(String)),
     A.getAgentNames(),
-    queueMembership(df, dt),
+    queueMembership(df, dt, allowedQueues),
     A.getFcrSettings(),
     slaLookup(),
   ]);
@@ -753,9 +755,11 @@ export async function computeTransfers(dateFrom: string | null | undefined, date
       [`${df} 00:00:00`, `${dt} 23:59:59`], 'cdr',
     );
     const names = await A.getAgentNames();
+    // A target outside a supervisor's team keeps its number, not its person's name.
+    const want = inScopeFn(allowedAgents);
     const rows = buildTransfers(events, allowedAgents).map((r): Row => ({
       ...r, from_name: names[r.from] && names[r.from] !== r.from ? names[r.from] : null,
-      to_name: names[r.to] && names[r.to] !== r.to ? names[r.to] : null,
+      to_name: want(r.to) && names[r.to] && names[r.to] !== r.to ? names[r.to] : null,
     }));
     return { transfers: rows, total: rows.reduce((s, r) => s + r.transfers, 0) };
   } catch (e) {

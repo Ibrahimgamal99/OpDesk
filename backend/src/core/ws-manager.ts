@@ -151,6 +151,11 @@ export class ConnectionManager {
    * visibility actually changed. A scope is read once at connect; callers that change group
    * membership call this so the change reaches already-connected browsers. One load per
    * distinct user; sockets that disconnect meanwhile are not resurrected.
+   *
+   * Every refreshed scope is stored, so a change that hides nothing (supervision modes, the
+   * user's extension) still reaches the socket's controls. A resolver answer of
+   * `{ revoked: true }` (the user was deleted or deactivated) closes the socket with 4001,
+   * which the UI reads as "sign in again"; null keeps the old scope (nothing could be read).
    */
   async refreshScopes(
     resolve: (userId: number) => ConnectionScope | null | undefined | Promise<ConnectionScope | null | undefined>,
@@ -164,19 +169,33 @@ export class ConnectionManager {
     const resolved = new Map<number, ConnectionScope | null | undefined>();
     for (const uid of new Set(targets.map(([, uid]) => uid))) resolved.set(uid, await resolve(uid));
     const changed: [WebSocket, ConnectionScope][] = [];
+    const revoked: WebSocket[] = [];
     await this.lock.run(() => {
       for (const [ws, uid] of targets) {
         if (!this.activeConnections.has(ws)) continue;
         const fresh = resolved.get(uid);
         if (!fresh) continue;
+        if (fresh.revoked) {
+          revoked.push(ws);
+          continue;
+        }
         const old = this.connectionScope.get(ws) || {};
         const next: ConnectionScope = { ...old, ...fresh, user_id: uid };
-        if (VISIBILITY_KEYS.every((k) => pyEq(old[k], next[k]))) continue;
         this.connectionScope.set(ws, next);
+        if (VISIBILITY_KEYS.every((k) => pyEq(old[k], next[k]))) continue;
         changed.push([ws, next]);
       }
     });
     if (changed.length) log.info(`Scope refreshed for ${changed.length} live connection(s) after a membership change`);
+    if (revoked.length) {
+      log.info(`Closed ${revoked.length} live connection(s) of a deleted or deactivated user`);
+      await this.drop(new Set(revoked));
+      for (const ws of revoked) {
+        try {
+          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.close(4001);
+        } catch { /* already gone */ }
+      }
+    }
     return changed;
   }
 

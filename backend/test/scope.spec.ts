@@ -114,7 +114,7 @@ describe('live scope', () => {
       extensions: { '101': { status: 'idle' }, '102': { status: 'in_call' }, '103': { status: 'idle' } },
       active_calls: { '102': { state: 'Up' }, '103': { state: 'Up' } },
       queues: { '600': { calls_waiting: 2 }, '601': { calls_waiting: 5 } },
-      queue_members: { a: { queue: '600' }, b: { queue: '601' } },
+      queue_members: { a: { queue: '600', interface: 'PJSIP/101' }, b: { queue: '601', interface: 'PJSIP/101' } },
       queue_entries: { u1: { queue: '601' } },
       stats: { total_extensions: 3, active_calls_count: 2, total_queues: 2, total_waiting: 7 },
       other: 1,
@@ -128,6 +128,20 @@ describe('live scope', () => {
     expect(out.stats).toEqual({ total_extensions: 2, active_calls_count: 1, total_queues: 1, total_waiting: 2 });
     expect(out.other).toBe(1);
     expect(filterLiveState(admin, state)).toBe(state);
+  });
+
+  it("drops another group's agents from a visible queue's members", () => {
+    const sup = { role: 'supervisor', live_agent_extensions: ['101'], live_queue_names: ['600'] };
+    const state = {
+      queues: { '600': { calls_waiting: 0, members: { 'PJSIP/101': { status: '1' }, 'Local/205@from-queue/n': { status: '1' } } } },
+      queue_members: {
+        '600:PJSIP/101': { queue: '600', interface: 'PJSIP/101' },
+        '600:Local/205@from-queue/n': { queue: '600', interface: 'Local/205@from-queue/n' },
+      },
+    };
+    const out = filterLiveState(sup, state);
+    expect(Object.keys(out.queue_members)).toEqual(['600:PJSIP/101']);
+    expect(Object.keys((out.queues['600'] as { members: object }).members)).toEqual(['PJSIP/101']);
   });
 });
 

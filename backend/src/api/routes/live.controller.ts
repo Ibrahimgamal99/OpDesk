@@ -17,7 +17,7 @@ import { computeExtensionReport } from '../../services/analytics';
 import { runtime } from '../../core/runtime';
 import * as dbm from '../../db/db-manager';
 import { broadcastStateNow } from '../../core/event-bridge';
-import { normalizeDialNumber, type AMIExtensionsMonitor } from '../../services/ami';
+import { extFromInterface, normalizeDialNumber, type AMIExtensionsMonitor } from '../../services/ami';
 import { HttpError } from '../http-error';
 import { Auth, Get, Post, principal } from '../routing';
 import { parseBody, v } from '../validation';
@@ -152,35 +152,55 @@ export class LiveController {
     return { ok: true, source: sourceExt, destination: dest };
   }
 
-  /** R56: the raw queue dicts (default queue hidden), filtered by queue scope. */
+  /**
+   * R56: the raw queue dicts (default queue hidden), filtered by queue scope; a scoped caller
+   * sees only the members on extensions they can see (not another group's agents).
+   */
   @Get('/api/queues')
   @Auth({ scope: 'calls:read' })
   async getQueues(@Req() req: Request) {
     const monitor = requireMonitor();
     const allowed = liveQueues(principal(req) as never);
+    const exts = liveExtensions(principal(req) as never);
     const ok = (q: string) => notDefault(q) && (allowed === null || allowed.includes(q));
+    const mine = (iface: string) => exts === null || exts.includes(extFromInterface(iface));
     const queues: Record<string, unknown> = {};
-    for (const [k, q] of monitor.queues) if (ok(k)) queues[k] = jsonable(q);
+    for (const [k, q] of monitor.queues) {
+      if (!ok(k)) continue;
+      const members = Object.fromEntries(Object.entries(q.members || {}).filter(([iface]) => mine(iface)));
+      queues[k] = jsonable({ ...q, members });
+    }
     const members: Record<string, unknown> = {};
     for (const [k, m] of monitor.queueMembers) {
-      if (ok(m.queue)) members[k] = jsonable({ ...m, status: monitor.memberStatus(m), pause_reason: m.pause_reason || '' });
+      if (ok(m.queue) && mine(m.interface || '')) members[k] = jsonable({ ...m, status: monitor.memberStatus(m), pause_reason: m.pause_reason || '' });
     }
     const entries: Record<string, unknown> = {};
     for (const [k, e] of monitor.queueEntries) if (ok(e.queue)) entries[k] = jsonable(e);
     return { queues, members, entries };
   }
 
-  /** R57 */
+  /**
+   * R57. The PBX-wide counts are for admins and API keys; anyone else gets them for their own
+   * live scope (the extensions they see, and the calls on those), and no client count.
+   */
   @Get('/api/status')
   @Auth({ scope: 'calls:read' })
-  async getStatus() {
+  async getStatus(@Req() req: Request) {
     const monitor = runtime.monitor;
-    return {
-      connected: monitor ? monitor.connected : false,
-      extensions_count: monitor ? monitor.monitored.size : 0,
-      active_calls: monitor ? monitor.activeCalls.size : 0,
-      websocket_clients: runtime.manager.activeConnections.size,
-    };
+    const connected = monitor ? monitor.connected : false;
+    const allowed = liveExtensions(principal(req) as never);
+    if (allowed === null) {
+      return {
+        connected,
+        extensions_count: monitor ? monitor.monitored.size : 0,
+        active_calls: monitor ? monitor.activeCalls.size : 0,
+        websocket_clients: runtime.manager.activeConnections.size,
+      };
+    }
+    const mine = new Set(allowed);
+    const exts = monitor ? [...monitor.monitored].map(String).filter((e) => mine.has(e)) : [];
+    const calls = monitor ? [...monitor.activeCalls.keys()].filter((ext) => mine.has(String(ext))) : [];
+    return { connected, extensions_count: exts.length, active_calls: calls.length };
   }
 
   /**
@@ -190,7 +210,7 @@ export class LiveController {
    */
   @Get('/api/settings/queues')
   @Auth('user')
-  async listQueues() {
+  async listQueues(@Req() req: Request) {
     const nameMap = await dbm.getQueueNamesFromDb();
     const monitor = runtime.monitor;
     const liveNames = monitor && monitor.queues.size ? [...monitor.queues.keys()] : [];
@@ -208,6 +228,9 @@ export class LiveController {
       await dbm.syncQueuesFromList(Object.keys(nameMap), nameMap);
       queues = await dbm.getQueuesList();
     }
+    // Admins see every queue; anyone else only the queues of their groups.
+    const allowed = liveQueues(principal(req) as never);
+    if (allowed !== null) queues = queues.filter((q) => allowed.includes(String(q.extension)));
     return { queues };
   }
 

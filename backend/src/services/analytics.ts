@@ -1103,12 +1103,12 @@ export async function periodCallLogRows(
   return queueScopeFilter(kept, allowedQueues);
 }
 
-/** Settings -> Analytics "Count internal calls": '0' leaves extension-to-extension calls out of
- *  the reports. On unless set to '0', so reports read as before until an admin turns it off. */
+/** Settings -> Analytics "Count internal calls": extension-to-extension calls in the reports and
+ *  the Dashboard only when an admin turned it on ('1'). Off by default: unset is off. */
 export const COUNT_INTERNAL_SETTING = 'COUNT_INTERNAL_CALLS';
 
 export async function countInternalCalls(): Promise<boolean> {
-  return String((await dbm.getSetting(COUNT_INTERNAL_SETTING, '1')) ?? '1').trim() !== '0';
+  return String((await dbm.getSetting(COUNT_INTERNAL_SETTING, '0')) ?? '0').trim() === '1';
 }
 
 /**

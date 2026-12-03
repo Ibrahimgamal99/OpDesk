@@ -34,7 +34,7 @@ function fakeMonitor() {
       ['1001', { linkedid: 'L1', state: 'Up' }],
       ['1002', { linkedid: 'L2', ended: true }],
     ]),
-    queues: new Map([['800', { calls_waiting: 1 }], ['default', { calls_waiting: 0 }], ['900', { calls_waiting: 0 }]]),
+    queues: new Map([['800', { calls_waiting: 1 }], ['default', { calls_waiting: 0 }], ['900', { calls_waiting: 0, members: { 'Local/1003@from-queue/n': { status: '2', paused: false, membername: 'Bob', dynamic: true } } }]]),
     queueMembers: new Map([
       ['800:PJSIP/1001', { queue: '800', interface: 'PJSIP/1001', status: '1' }],
       ['900:Local/1003@from-queue/n', { queue: '900', interface: 'Local/1003@from-queue/n', status: '' }],
@@ -73,7 +73,7 @@ test('no monitor is a 503', async () => {
   for (const call of [() => ctl.getExtensions(req()), () => ctl.getActiveCalls(req()), () => ctl.getQueues(req())]) {
     expect(await status(call())).toEqual([503, 'AMI not connected']);
   }
-  expect(await ctl.getStatus()).toMatchObject({ connected: false, extensions_count: 0, active_calls: 0 });
+  expect(await ctl.getStatus(req())).toMatchObject({ connected: false, extensions_count: 0, active_calls: 0 });
 });
 
 test('extensions: status, in_call and call_info', async () => {
@@ -109,20 +109,33 @@ test('queues hide the default queue and report effective member status', async (
   expect(Object.keys(data.entries)).toEqual(['1700.1']);
 });
 
-test('queues are filtered to the live queues', async () => {
-  who = { id: 2, role: 'supervisor', extension: '200', live_agent_extensions: [], live_queue_names: ['900'] };
+test('queues are filtered to the live queues, members to the team', async () => {
+  who = { id: 2, role: 'supervisor', extension: '200', live_agent_extensions: ['1003'], live_queue_names: ['900'] };
   const data = await ctl.getQueues(req());
   expect(Object.keys(data.queues)).toEqual(['900']);
   expect(Object.keys(data.members)).toEqual(['900:Local/1003@from-queue/n']);
   expect(data.entries).toEqual({});
+  expect(Object.keys((data.queues['900'] as { members: object }).members)).toEqual(['Local/1003@from-queue/n']);
+  // 1003 is another group's agent serving queue 900: neither listed nor in the queue's members.
+  who = { id: 2, role: 'supervisor', extension: '200', live_agent_extensions: ['1001'], live_queue_names: ['900'] };
+  const other = await ctl.getQueues(req());
+  expect(other.members).toEqual({});
+  expect((other.queues['900'] as { members: unknown }).members).toEqual({});
 });
 
 test('the queue picker adds the live queues but never prunes the table', async () => {
-  who = { id: 7, role: 'agent', extension: '1001', live_agent_extensions: ['1001'], live_queue_names: [] };
-  const { queues } = await ctl.listQueues();
+  const { queues } = await ctl.listQueues(req());
   expect(queues).toEqual([{ extension: '800', queue_name: 'Sales' }]);
   const calls = (dbm.syncQueuesFromList as jest.Mock).mock.calls;
   expect(calls).toEqual([[['800', 'default', '900'], { '800': 'Sales' }]]);
+});
+
+test('the queue picker lists only the queues of a non-admin\'s groups', async () => {
+  (dbm.getQueuesList as jest.Mock).mockResolvedValue([{ extension: '800', queue_name: 'Sales' }, { extension: '900', queue_name: 'Support' }]);
+  who = { id: 5, role: 'supervisor', extension: '1002', live_agent_extensions: ['1001'], live_queue_names: ['900'] };
+  expect((await ctl.listQueues(req())).queues).toEqual([{ extension: '900', queue_name: 'Support' }]);
+  who = { id: 7, role: 'agent', extension: '1001', live_agent_extensions: ['1001'], live_queue_names: [] };
+  expect((await ctl.listQueues(req())).queues).toEqual([]);
 });
 
 test('transfer uses the users own extension', async () => {
@@ -139,5 +152,12 @@ test('transfer errors', async () => {
 });
 
 test('status', async () => {
-  expect(await ctl.getStatus()).toEqual({ connected: true, extensions_count: 3, active_calls: 2, websocket_clients: 0 });
+  expect(await ctl.getStatus(req())).toEqual({ connected: true, extensions_count: 3, active_calls: 2, websocket_clients: 0 });
+});
+
+test('status: a supervisor gets the counts of their own team, no PBX-wide totals', async () => {
+  who = { id: 5, role: 'supervisor', extension: '1003', live_agent_extensions: ['1001', '1003'], live_queue_names: [] };
+  expect(await ctl.getStatus(req())).toEqual({ connected: true, extensions_count: 2, active_calls: 1 });
+  who = { id: 6, role: 'supervisor', extension: null, live_agent_extensions: [], live_queue_names: [] };
+  expect(await ctl.getStatus(req())).toEqual({ connected: true, extensions_count: 0, active_calls: 0 });
 });

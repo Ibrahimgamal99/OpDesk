@@ -1,4 +1,4 @@
-/** Settings: user management (admin; a supervisor adds agents to their own groups), and the agent list the forms pick from. */
+/** Settings: user management (admin; a supervisor lists their team's agents, read-only), and the agent list the forms pick from. */
 
 import { Controller, Req } from '@nestjs/common';
 import type { Request } from 'express';
@@ -82,28 +82,6 @@ export async function userOut(user: Row): Promise<Row> {
   };
 }
 
-/** A foreign group's extension is off limits: taking it would open its call history. */
-const outsideGroups = (extGroups: number[] | undefined, own: number[]) => (extGroups ?? []).some((g) => !own.includes(g));
-
-/** The caller's groups: a new agent joins all of them, so at least one is needed. */
-async function supervisorGroups(callerId: unknown): Promise<number[]> {
-  const groups = await dbm.getUserGroupIds(callerId as number);
-  if (!groups.length) throw new HttpError(409, 'You are not in a group yet. Ask an admin to add you to one first.');
-  return groups;
-}
-
-/** A supervisor's new agent needs a real, unassigned extension that is not another team's. */
-async function assertAssignable(extension: string, groups: number[]): Promise<void> {
-  if (!extension) throw new HttpError(400, 'Extension required');
-  const exists = await dbm.extensionExistsInPbx(extension);
-  if (exists === null) throw new HttpError(503, 'Cannot reach the PBX database');
-  if (!exists) throw new HttpError(400, `Extension ${extension} does not exist in the PBX`);
-  if (await dbm.getUserByExtension(extension)) throw new HttpError(409, CONFLICT);
-  if (outsideGroups(await dbm.getGroupIdsForAgent(extension), groups)) {
-    throw new HttpError(403, 'This extension belongs to another group');
-  }
-}
-
 /** monitor_modes as strings (the Python body took any list and filtered on write). */
 function modeList(raw: unknown[] | null | undefined): string[] | null {
   return raw === null || raw === undefined ? null : raw.map(String);
@@ -170,12 +148,27 @@ export class UsersController {
   async apiListUsers(@Req() req: Request) {
     const caller = principal(req);
     let users = await dbm.getAllUsers();
-    if (caller.role === 'supervisor') {
-      const team = (caller.allowed_agent_extensions ?? []).map(String);
-      users = users.filter((u) => u.role === 'agent' && team.includes(String(u.extension ?? '')));
+    if (caller.role !== 'supervisor') {
+      const out: Row[] = [];
+      for (const u of users) out.push(await userOut(u));
+      return { users: out };
     }
+    const team = (caller.allowed_agent_extensions ?? []).map(String);
+    const teamQueues = (caller.allowed_queue_names ?? []).map(String);
+    const ownGroups = await dbm.getUserGroupIds(caller.id as number);
+    users = users.filter((u) => u.role === 'agent' && team.includes(String(u.extension ?? '')));
     const out: Row[] = [];
-    for (const u of users) out.push(await userOut(u));
+    for (const u of users) {
+      // An agent may also be in another team's group: that group, its agents and its queues
+      // are not this supervisor's to see.
+      const row = await userOut(u);
+      out.push({
+        ...row,
+        agent_extensions: ((row.agent_extensions as unknown[]) ?? []).filter((e) => team.includes(String(e))),
+        queue_names: ((row.queue_names as unknown[]) ?? []).filter((q) => teamQueues.includes(String(q))),
+        group_ids: ((row.group_ids as number[]) ?? []).filter((g) => ownGroups.includes(g)),
+      });
+    }
     return { users: out };
   }
 
@@ -193,32 +186,22 @@ export class UsersController {
    * Create a user and assign their groups. With an extension, the name becomes its PBX
    * display name; the extension keeps its SIP secret (the password is for OpDesk only). A taken username or
    * extension is a 409 user.record.conflict (FastAPI answered 400 with the same code).
-   * Answers 200, not 201, as before.
-   *
-   * A supervisor creates agents only: the groups sent are ignored and the agent's extension
-   * joins every group the supervisor is in.
+   * Answers 200, not 201, as before. Admin only: a supervisor does not create users.
    */
   @Post('/api/settings/users')
-  @Auth('supervisor')
+  @Auth('admin')
   async apiCreateUser(@Req() req: Request) {
     const body = parseBody(CreateUserBody, req.body);
     const username = (body.username || '').trim();
     if (!username) throw new HttpError(400, 'Username required');
     if (!(body.password || '').trim()) throw new HttpError(400, 'Password required');
-    const caller = principal(req);
-    const bySupervisor = caller.role === 'supervisor';
-    // The raw body: the parsed one defaults a missing role to 'supervisor'.
-    const askedRole = (req.body as Row | undefined)?.role;
-    if (bySupervisor && askedRole && askedRole !== 'agent') throw new HttpError(403, 'Supervisors can only create agents');
-    const role = bySupervisor ? 'agent' : body.role || 'supervisor';
+    const role = body.role || 'supervisor';
     let monitorModes = modeList(body.monitor_modes);
     if (monitorModes === null && body.monitor_mode) monitorModes = [body.monitor_mode];
     if (role === 'admin') monitorModes = [...ALL_MONITOR_MODES];
-    if (bySupervisor) monitorModes = [];
     assertLoginPassword(body.password);
     const extension = (body.extension ?? '').trim();
-    const groupIds = bySupervisor ? await supervisorGroups(caller.id) : body.group_ids || [];
-    if (bySupervisor) await assertAssignable(extension, groupIds as number[]);
+    const groupIds = body.group_ids || [];
     const userId = await dbm.createUser(username, body.password, {
       name: body.name ?? null,
       extension: extension || null,
@@ -227,13 +210,7 @@ export class UsersController {
       monitorModes,
     });
     if (!userId) throw new HttpError(409, CONFLICT);
-    if (!bySupervisor) {
-      await dbm.setUserGroups(userId, groupIds);
-    } else if (!(await dbm.addAgentToGroups(extension, groupIds as number[]))) {
-      // Outside the team the supervisor could not even see the account they just made.
-      await dbm.deleteUser(userId);
-      throw new HttpError(500, 'Could not add the agent to your groups');
-    }
+    await dbm.setUserGroups(userId, groupIds);
     const problems = await applyToPbx({ nameExt: extension, name: body.name });
     await refreshLiveScopes();
     // A new extension gets its card and presence now, not after a restart or a manual Sync.
@@ -348,24 +325,17 @@ export class UsersController {
     return { ok: true };
   }
 
-  /**
-   * PBX extensions a new user can take: no user holds them and, for a supervisor, they are
-   * in no other group: {extensions: [{extension, name}]}.
-   */
+  /** PBX extensions a new user can take (no user holds them): {extensions: [{extension, name}]}. */
   @Get('/api/settings/extensions/available')
-  @Auth('supervisor')
-  async apiAvailableExtensions(@Req() req: Request) {
-    const caller = principal(req);
+  @Auth('admin')
+  async apiAvailableExtensions() {
     const pbx = await dbm.getExtensionsFromDb();
     if (pbx === null) throw new HttpError(503, 'Cannot reach the PBX database');
     // The user form is where a just-made extension is first wanted: track it from here.
     await reloadExtensionsQuietly();
     const held = new Set((await dbm.getAllUsers()).map((u) => String(u.extension ?? '')));
     const names = await dbm.getExtensionNamesFromDb();
-    const bySupervisor = caller.role === 'supervisor';
-    const own = bySupervisor ? await dbm.getUserGroupIds(caller.id as number) : [];
-    const groups = bySupervisor ? await dbm.getAgentGroupMap() : new Map<string, number[]>();
-    const free = pbx.map(String).filter((e) => !held.has(e) && !outsideGroups(groups.get(e), own));
+    const free = pbx.map(String).filter((e) => !held.has(e));
     return { extensions: free.map((extension) => ({ extension, name: names[extension] || extension })) };
   }
 

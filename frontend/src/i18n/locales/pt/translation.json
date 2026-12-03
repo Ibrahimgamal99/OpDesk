@@ -556,8 +556,6 @@
     "addNewUser": "Adicionar novo usuário",
     "editUser": "Editar usuário",
     "updateUser": "Atualizar usuário",
-    "extensionRequired": "Escolha um ramal para o novo agente.",
-    "joinsYourGroups": "O novo agente entra nos seus grupos automaticamente.",
     "addUser": "Adicionar usuário",
     "noUsers": "Ainda não há usuários. Adicione um acima.",
     "loading": "Carregando usuários...",
@@ -2151,6 +2149,7 @@
       "ringing": "Tocando",
       "waiting": "Chamadas em espera",
       "peopleReached": "{{reached}} de {{people}} números alcançados",
+      "totalSplit": "{{in}} de entrada · {{out}} de saída",
       "totalSplitInternal": "{{in}} de entrada · {{out}} de saída · {{internal}} internas"
     },
     "now": "Agora",

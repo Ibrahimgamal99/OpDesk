@@ -271,6 +271,10 @@ describe('scope rules', () => {
     expect(scopeCanControlQueueMember(agent, '900', 'PJSIP/101')).toBe(false);
     expect(scopeCanControlQueueMember(sup, '800', 'PJSIP/102')).toBe(true);
     expect(scopeCanControlQueueMember(sup, '900', 'PJSIP/103')).toBe(false);
+    // Another group's agent serving the supervisor's queue is not theirs to pause or remove.
+    expect(scopeCanControlQueueMember(sup, '800', 'PJSIP/103')).toBe(false);
+    expect(scopeCanControlQueueMember(sup, '800', 'Local/103@from-queue/n')).toBe(false);
+    expect(scopeCanControlQueueMember(PRINCIPALS.admin as never, '900', 'PJSIP/103')).toBe(true);
   });
 });
 

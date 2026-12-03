@@ -21,6 +21,7 @@
 
 import { HttpError } from '../api/http-error';
 import type { Row } from '../db/pool';
+import { extFromInterface } from './member-interface';
 
 /** The keys the rules read: a Principal or a ws-manager ConnectionScope. */
 export interface ScopeLike {
@@ -205,10 +206,21 @@ export function filterLiveState<T extends Dict>(p: ScopeLike, state: T): T {
   for (const key of ['extensions', 'active_calls', 'agent_states']) {
     if (key in out) out[key] = pickKeys(out[key], (k) => extOk(k));
   }
-  if ('queues' in out) out.queues = pickKeys(out.queues, (k) => queueOk(k));
-  for (const key of ['queue_members', 'queue_entries']) {
-    if (key in out) out[key] = pickKeys(out[key], (_k, v) => isDict(v) && queueOk(v.queue));
+  // A queue's members are only the viewer's own team: another group's agent who also serves
+  // the queue is not theirs to see.
+  const memberOk = (iface: unknown) => extOk(extFromInterface(String(iface ?? '')));
+  if ('queues' in out) {
+    out.queues = pickKeys(out.queues, (k) => queueOk(k));
+    if (exts !== null && isDict(out.queues)) {
+      const queuesOut: Dict = {};
+      for (const [k, q] of Object.entries(out.queues)) {
+        queuesOut[k] = isDict(q) && isDict(q.members) ? { ...q, members: pickKeys(q.members, (iface) => memberOk(iface)) } : q;
+      }
+      out.queues = queuesOut;
+    }
   }
+  if ('queue_members' in out) out.queue_members = pickKeys(out.queue_members, (_k, v) => isDict(v) && queueOk(v.queue) && memberOk(v.interface));
+  if ('queue_entries' in out) out.queue_entries = pickKeys(out.queue_entries, (_k, v) => isDict(v) && queueOk(v.queue));
   if (isDict(out.stats)) {
     let waiting = 0;
     for (const q of valuesOf(out.queues)) {

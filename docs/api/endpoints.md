@@ -61,7 +61,9 @@ reason, and the callers waiting.
 **Auth:** JWT (any) · **Key:** `calls:read`
 
 `{"connected", "extensions_count", "active_calls", "websocket_clients"}` — server and
-AMI connection health.
+AMI connection health. Admins and API keys get the PBX-wide counts; anyone else gets
+`extensions_count` and `active_calls` for the extensions they can see, and no
+`websocket_clients`.
 
 ### `POST /api/calls/transfer`
 **Auth:** JWT (any)
@@ -732,7 +734,7 @@ the admin role. None are key-reachable.
 
 | Area | Paths |
 |---|---|
-| Supervisor's team | `GET /api/settings/users` (the agents of their groups), `POST /api/settings/users` (role `agent` only; needs an unassigned PBX extension, which joins every group of the supervisor), `GET /api/settings/extensions/available` |
+| Supervisor's team | `GET /api/settings/users`: the agents of their groups, read-only (their groups, agents and queues only). Creating or changing users is admin only. |
 | Users, groups, agents, queues | `/api/settings/users*`, `/api/settings/groups*`, `/api/settings/agents`, `/api/settings/queues`. A username, extension or group name already in use is `409`. A user's `password` (8+ characters) is the OpDesk sign-in password only and never changes the extension's SIP secret; that is `PUT /api/settings/extensions/{extension}/credentials`. Unlinking or moving a user off an extension, deactivating them, or deleting them gives that extension a fresh random SIP secret (its phones sign out), so the person can no longer register with the one they knew. A save that landed in OpDesk but not in the PBX (name, secret or reload) is a `502` that says what did not apply. |
 | Contacts phonebook | `GET /api/contacts?search=&limit=&cursor=`, `GET /api/contacts/{id}` (any role; key: `contacts:read`), `POST /api/contacts`, `POST /api/contacts/bulk` (admin; key: `contacts:write`, upsert with precedence manual > api > crm, max 500 per request), `PUT|DELETE /api/contacts/{id}` (admin) — see [contact-lookup.md](contact-lookup.md) |
 | Raw settings key/value store | `GET|POST /api/settings`, `GET /api/settings/{key}` — secrets read back as `"********"`, and posting the mask keeps the stored value |

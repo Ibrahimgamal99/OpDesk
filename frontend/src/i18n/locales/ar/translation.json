@@ -556,8 +556,6 @@
     "addNewUser": "إضافة مستخدم جديد",
     "editUser": "تعديل المستخدم",
     "updateUser": "تحديث المستخدم",
-    "extensionRequired": "اختر تحويلة للموظف الجديد.",
-    "joinsYourGroups": "ينضم الموظف الجديد إلى مجموعاتك تلقائيًا.",
     "addUser": "إضافة مستخدم",
     "noUsers": "لا يوجد مستخدمون بعد. أضف واحداً أعلاه.",
     "loading": "جارٍ تحميل المستخدمين...",
@@ -2232,6 +2230,7 @@
       "ringing": "يرن",
       "waiting": "مكالمات في الانتظار",
       "peopleReached": "تم الوصول إلى {{reached}} من {{people}} رقمًا",
+      "totalSplit": "{{in}} واردة · {{out}} صادرة",
       "totalSplitInternal": "{{in}} واردة · {{out}} صادرة · {{internal}} داخلية"
     },
     "now": "الآن",
