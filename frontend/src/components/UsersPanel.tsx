@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Save, Users, UserPlus, Pencil, Trash2, Shield, Plus, Phone, Eye, EyeOff, Radio, QrCode, Smartphone, Wand2,
+  Save, Users, UserPlus, Pencil, Trash2, Shield, Plus, Phone, Eye, EyeOff, Radio, QrCode, Smartphone, Wand2, KeyRound,
 } from 'lucide-react';
 import { MobileSetupQR } from './MobileSetupQR';
 import { generateSipPassword } from './ChangePasswordModal';
@@ -70,6 +70,11 @@ const EMPTY_FORM = {
   password: '',
   /** A new SIP secret for the linked extension; '' keeps the one it has. */
   sipPassword: '',
+  /**
+   * Off by default (the two passwords are separate). On: the sign-in password is set to the
+   * extension's SIP password at save time -- the new one typed below, else its current one.
+   */
+  useSipPassword: false,
   name: '',
   extension: '',
   role: 'supervisor' as Role,
@@ -161,6 +166,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
       username: pendingUserForm.username,
       password: pendingUserForm.password,
       sipPassword: pendingUserForm.sipPassword ?? '',
+      useSipPassword: false,
       name: pendingUserForm.name,
       extension: pendingUserForm.extension,
       role: pendingUserForm.role,
@@ -238,6 +244,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
       username: u.username,
       password: '',
       sipPassword: '',
+      useSipPassword: false,
       name: u.name || '',
       extension: u.extension || '',
       role: (u.role as Role) || 'supervisor',
@@ -258,7 +265,8 @@ export function UsersPanel(props: UsersPanelProps = {}) {
       setMessage({ type: 'error', text: t('users.usernameRequired') });
       return;
     }
-    if (!editingUser && !form.password) {
+    const useSip = form.useSipPassword && !!form.extension && isAdmin;
+    if (!editingUser && !form.password && !useSip) {
       setMessage({ type: 'error', text: t('users.passwordRequired') });
       return;
     }
@@ -282,6 +290,26 @@ export function UsersPanel(props: UsersPanelProps = {}) {
         else throw e;
       }
     };
+    // "Same as the SIP password": the new SIP password typed here, else the extension's current one.
+    let loginPassword = form.password;
+    if (useSip) {
+      let sip = form.sipPassword;
+      if (!sip) {
+        try {
+          const res = await fetchWithAuth(`/api/settings/extensions/${form.extension}/credentials`);
+          if (res.ok) sip = String((await res.json()).password || '');
+        } catch { /* reported below */ }
+      }
+      if (!sip) {
+        setMessage({ type: 'error', text: t('users.sipPasswordUnreadable', "Could not read the extension's SIP password. Type a sign-in password, or set a new SIP password.") });
+        return;
+      }
+      if (Array.from(sip).length < 8) {
+        setMessage({ type: 'error', text: t('users.sipPasswordTooShort', 'The SIP password is shorter than 8 characters, too short to sign in with. Set a new SIP password, or type a sign-in password.') });
+        return;
+      }
+      loginPassword = sip;
+    }
     try {
       let saved: string;
       if (editingUser) {
@@ -296,7 +324,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
             extension: form.extension,
             role: form.role,
             monitor_modes: form.role === 'agent' ? [] : form.role === 'admin' ? ['listen', 'whisper', 'barge'] : form.monitor_modes,
-            password: form.password || undefined,
+            password: loginPassword || undefined,
             group_ids: form.role === 'agent' ? [] : form.group_ids.map(Number),
           }),
         });
@@ -308,7 +336,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             username: form.username.trim(),
-            password: form.password,
+            password: loginPassword,
             name: form.name || null,
             extension: form.extension || null,
             role: form.role,
@@ -634,9 +662,12 @@ export function UsersPanel(props: UsersPanelProps = {}) {
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     className="form-input u-flex-1 u-min-w-0"
-                    value={form.password}
+                    value={form.useSipPassword && form.extension && isAdmin ? '' : form.password}
+                    disabled={!!(form.useSipPassword && form.extension && isAdmin)}
                     onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-                    placeholder={editingUser ? t('users.keepBlank') : t('fields.password')}
+                    placeholder={form.useSipPassword && form.extension && isAdmin
+                      ? t('users.usesSipPassword', 'Same as the SIP password')
+                      : editingUser ? t('users.keepBlank') : t('fields.password')}
                   />
                   <button
                     type="button"
@@ -715,6 +746,17 @@ export function UsersPanel(props: UsersPanelProps = {}) {
                     </button>
                   </div>
                 </FormField>
+              </FormRow>
+            )}
+            {form.extension && isAdmin && (
+              <FormRow single>
+                <Toggle
+                  checked={form.useSipPassword}
+                  onChange={useSipPassword => setForm(f => ({ ...f, useSipPassword }))}
+                  label={t('users.useSipPasswordLabel', 'Sign in to OpDesk with the SIP password')}
+                  description={t('users.useSipPasswordHint', 'Off by default: the sign-in password and the SIP password are separate. On, the sign-in password is set to the SIP password when you save (the new one above, else the current one). Later SIP password changes do not change it again.')}
+                  icon={<KeyRound size={14} />}
+                />
               </FormRow>
             )}
             {form.extension && form.webrtc !== null && (

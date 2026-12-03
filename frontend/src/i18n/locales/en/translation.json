@@ -491,7 +491,12 @@
     "sipPassword": "New SIP password",
     "sipPasswordHint": "What phones and softphones register with. Leave blank to keep the current one. Changing it signs out every phone on the extension.",
     "sipPasswordRule": "The SIP password needs 8 to 64 characters, with letters and digits, and no spaces or quotes.",
-    "sipSaveFailed": "User saved, but changing the SIP password failed."
+    "sipSaveFailed": "User saved, but changing the SIP password failed.",
+    "usesSipPassword": "Same as the SIP password",
+    "useSipPasswordLabel": "Sign in to OpDesk with the SIP password",
+    "useSipPasswordHint": "Off by default: the sign-in password and the SIP password are separate. On, the sign-in password is set to the SIP password when you save (the new one above, else the current one). Later SIP password changes do not change it again.",
+    "sipPasswordUnreadable": "Could not read the extension's SIP password. Type a sign-in password, or set a new SIP password.",
+    "sipPasswordTooShort": "The SIP password is shorter than 8 characters, too short to sign in with. Set a new SIP password, or type a sign-in password."
   },
   "groups": {
     "title": "All groups",
