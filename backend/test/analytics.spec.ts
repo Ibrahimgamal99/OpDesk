@@ -404,6 +404,44 @@ describe('agent performance', () => {
   });
 });
 
+describe('call mix', () => {
+  test('calls by result in the shared order; who ended the answered customer calls', async () => {
+    settings();
+    mocked(callLog).mockResolvedValue([
+      call({ status: 'MISSED', ended_by: 'customer' }),
+      call({ status: 'ANSWERED', ended_by: 'agent' }),
+      call({ status: 'ANSWERED', ended_by: 'customer' }),
+      call({ status: 'ANSWERED', call_type: 'OUT', ended_by: 'system' }),
+      call({ status: 'ANSWERED', call_type: 'OUT' }),
+      call({ status: 'ANSWERED', call_type: 'INTERNAL', ended_by: 'agent' }), // not a customer call
+      call({ status: 'BUSY', call_type: 'OUT' }),
+    ]);
+    const m = await A.computeCallMix('2026-10-01', '2026-10-07');
+    expect(mocked(callLog).mock.calls.at(-1)![0]).toMatchObject({ outcomes: true });
+    expect(m.total).toBe(7);
+    expect(m.statuses.map((x) => [x.status, x.total])).toEqual([['ANSWERED', 5], ['BUSY', 1], ['MISSED', 1]]);
+    expect(m.statuses[0]).toMatchObject({ inbound: 2, outbound: 2, internal: 1 });
+    expect(m.ended_by).toEqual({
+      inbound: { agent: 1, customer: 1, system: 0, unknown: 0 },
+      outbound: { agent: 0, customer: 0, system: 1, unknown: 1 },
+    });
+  });
+
+  test('the week heatmap: weekday (Monday first) by hour, per direction', async () => {
+    settings();
+    // 2026-10-05 is a Monday.
+    mocked(callLog).mockResolvedValue([
+      call({ calldate: dt('2026-10-05 09:15:00') }),
+      call({ calldate: dt('2026-10-05 09:40:00'), status: 'MISSED', disposition: 'NO ANSWER', talk: 0 }),
+      call({ calldate: dt('2026-10-04 23:10:00'), call_type: 'OUT' }), // a Sunday
+    ]);
+    const { week_hour } = await A.computeVolumeSeries('2026-10-01', '2026-10-07');
+    expect(week_hour.inbound[0][9]).toBe(2);
+    expect(week_hour.inbound_answered[0][9]).toBe(1);
+    expect(week_hour.outbound[6][23]).toBe(1);
+  });
+});
+
 describe('volume series', () => {
   test('with Count internal calls off, internal calls leave the figures', async () => {
     settings();

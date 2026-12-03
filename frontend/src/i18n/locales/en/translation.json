@@ -1284,7 +1284,20 @@
       "direct": "Direct",
       "byHour": "Calls by hour of day",
       "byDid": "Inbound calls by DID",
-      "did": "DID"
+      "did": "DID",
+      "traffic": "Traffic & Patterns",
+      "viewVolume": "Volume",
+      "viewHours": "Busiest hours",
+      "viewHeatmap": "Week heatmap",
+      "viewDid": "By DID",
+      "heatAll": "All calls",
+      "heatUnanswered": "Unanswered",
+      "statusMix": "Call results",
+      "whoEnded": "Who ended the call",
+      "calls": "Calls",
+      "share": "Share",
+      "answeredCalls": "{{count}} answered calls",
+      "heatCell": "{{day}} {{hour}}: {{count}} calls ({{missed}} inbound unanswered)"
     },
     "tip": {
       "agents": {
@@ -1349,6 +1362,15 @@
         },
         "byDid": {
           "text": "Inbound calls per number the caller dialled, with the inbound route name the PBX gives it: which lines bring the calls."
+        },
+        "traffic": {
+          "text": "The period's calls over time and through the week: volume per day, how inbound calls ended, the busiest hours, a weekday by hour heatmap, and the lines (DIDs) they came in on."
+        },
+        "statusMix": {
+          "text": "Every call in the period by how it ended, the same results Call History shows. A bar opens those calls."
+        },
+        "whoEnded": {
+          "text": "Answered customer calls by who hung up: the agent, the customer, or the system (a transfer, a timeout). Not recorded when the call's hang-up records do not say."
         }
       },
       "queues": {
@@ -1445,6 +1467,12 @@
       },
       "allHidden": "Everything on this page is hidden",
       "allHiddenHint": "Use Customize, above, to show sections again."
+    },
+    "endedBy": {
+      "agent": "Agent",
+      "customer": "Customer",
+      "system": "System",
+      "unknown": "Not recorded"
     }
   },
   "agent": {

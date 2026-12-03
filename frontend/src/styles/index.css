@@ -7627,3 +7627,10 @@ a.btn { text-decoration: none; }
 .an-chart-clickable .recharts-bar-rectangle { cursor: pointer; }
 /* A metric's value as a button keeps the metric's own figure style (size, weight, tone). */
 .dcard-metric .dcard-link { font: inherit; }
+
+/* Who ended the call: one swatch per party beside its share. */
+.an-ended-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); list-style: none; margin: 0; padding: 0; }
+.an-ended-legend li { display: inline-flex; align-items: center; gap: var(--space-1); }
+.an-ended-swatch { inline-size: 10px; block-size: 10px; border-radius: 3px; background: var(--swatch); }
+.an-traffic-switch { flex-wrap: wrap; }
+.an-heat-switch { align-self: flex-start; flex-wrap: wrap; }

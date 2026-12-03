@@ -25,7 +25,7 @@ import { getLogger, pyStr } from '../core/logger';
 import { dateIso, floorDiv, isoformat, mysqlDatetime, pyInt, pyMod, pyRound, sleep, truthy } from '../core/py';
 import { execute, placeholders, query, queryOne, withTransaction, type Params, type Row } from '../db/pool';
 import * as dbm from '../db/db-manager';
-import { ANSWERED, BUSY, callStatus, FAILURE, MISSED, NETWORK_ERROR, UNANSWERED } from './call-outcomes';
+import { ANSWERED, BUSY, CALL_OUTCOMES, callStatus, FAILURE, MISSED, NETWORK_ERROR, UNANSWERED } from './call-outcomes';
 import { callLog, classifyCdrDirection, mapCallOutcome } from './call-log';
 import { shiftResetMinutes } from './agent-state';
 
@@ -1967,11 +1967,14 @@ export async function computeVolumeSeries(
   dateTo: string | null | undefined,
   allowedQueues: Scope = null,
   allowedAgents: Scope = null,
-): Promise<{ trend: Row[]; hourly: HourVolume[]; by_did: DidVolume[] }> {
+): Promise<{ trend: Row[]; hourly: HourVolume[]; by_did: DidVolume[]; week_hour: WeekHourMatrices }> {
   const [df, dt] = defaultDates(dateFrom, dateTo);
   const allRows = await periodCallLogRows(df, dt, allowedQueues, allowedAgents);
   // Inbound calls per number dialled (the CDR's DID), most calls first.
   const byDid = new Map<string, { calls: number; answered: number }>();
+  // Every call by weekday (0 = Monday) and hour, per direction: the week heatmap.
+  const grid = () => Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
+  const week: WeekHourMatrices = { inbound: grid(), inbound_answered: grid(), outbound: grid(), internal: grid() };
 
   interface DayStats {
     in_total: number; in_answered: number; in_abandoned: number;
@@ -1995,6 +1998,13 @@ export async function computeVolumeSeries(
     const answered = rowAnswered(r);
     const hour = Number(calldate.slice(11, 13));
     const h = calldate.length >= 13 && Number.isInteger(hour) && hour >= 0 && hour < 24 ? hourly[hour] : null;
+    if (r.calldate instanceof Date) {
+      const wd = (r.calldate.getDay() + 6) % 7;
+      const hr = r.calldate.getHours();
+      const m = callType === 'IN' ? week.inbound : callType === 'OUT' ? week.outbound : week.internal;
+      m[wd][hr] += 1;
+      if (callType === 'IN' && answered) week.inbound_answered[wd][hr] += 1;
+    }
     if (callType === 'IN') {
       s.in_total += 1;
       if (h) h.inbound += 1;
@@ -2044,7 +2054,71 @@ export async function computeVolumeSeries(
   const by_did: DidVolume[] = [...byDid.entries()]
     .map(([did, d]) => ({ did, name: didNames[did] ?? null, calls: d.calls, answered: d.answered }))
     .sort((a, b) => b.calls - a.calls || a.did.localeCompare(b.did));
-  return { trend, hourly, by_did };
+  return { trend, hourly, by_did, week_hour: week };
+}
+
+/** Calls by weekday (0 = Monday ... 6 = Sunday) x hour, per direction. */
+export interface WeekHourMatrices {
+  inbound: number[][];
+  inbound_answered: number[][];
+  outbound: number[][];
+  internal: number[][];
+}
+
+/** Who ended the answered calls of one direction. */
+export interface EndedByCounts { agent: number; customer: number; system: number; unknown: number }
+
+/** One call result (status) over the period, by direction. */
+export interface CallStatusCount { status: string; total: number; inbound: number; outbound: number; internal: number }
+
+/** GET /api/analytics/call-mix. */
+export interface CallMixResponse {
+  period: { from: string; to: string };
+  total: number;
+  statuses: CallStatusCount[];
+  ended_by: { inbound: EndedByCounts; outbound: EndedByCounts };
+}
+
+/**
+ * The period's calls by result, and who ended the answered ones.
+ *
+ * Every status is Call History's own (from the call's hang-up records), so a bar here and the
+ * drilldown filtered to that status are one count. "Who ended it" is over answered customer
+ * calls only: an unanswered call was not ended by anyone in particular, and an internal call
+ * is not a customer conversation.
+ */
+export async function computeCallMix(
+  dateFrom: string | null | undefined,
+  dateTo: string | null | undefined,
+  allowedQueues: Scope = null,
+  allowedAgents: Scope = null,
+): Promise<CallMixResponse> {
+  const [df, dt] = defaultDates(dateFrom, dateTo);
+  const rows = await periodCallLogRows(df, dt, allowedQueues, allowedAgents, true);
+  const byStatus = new Map<string, CallStatusCount>();
+  const zero = (): EndedByCounts => ({ agent: 0, customer: 0, system: 0, unknown: 0 });
+  const endedBy = { inbound: zero(), outbound: zero() };
+  for (const r of rows) {
+    const status = pyStr(r.status || '').toUpperCase() || 'UNKNOWN';
+    let c = byStatus.get(status);
+    if (!c) byStatus.set(status, (c = { status, total: 0, inbound: 0, outbound: 0, internal: 0 }));
+    c.total += 1;
+    if (r.call_type === 'IN') c.inbound += 1;
+    else if (r.call_type === 'OUT') c.outbound += 1;
+    else c.internal += 1;
+    if (status === ANSWERED && (r.call_type === 'IN' || r.call_type === 'OUT')) {
+      const side = r.call_type === 'IN' ? endedBy.inbound : endedBy.outbound;
+      const party = pyStr(r.ended_by || '');
+      if (party === 'agent' || party === 'customer' || party === 'system') side[party] += 1;
+      else side.unknown += 1;
+    }
+  }
+  // The shared status order; anything it does not know goes last.
+  const order = new Map<string, number>(CALL_OUTCOMES.map((st, i) => [st, i]));
+  const statuses = [...byStatus.values()].sort(
+    (a, b) => (order.get(a.status) ?? 99) - (order.get(b.status) ?? 99) || a.status.localeCompare(b.status),
+  );
+  return { period: { from: df, to: dt }, total: rows.length, statuses, ended_by: endedBy };
 }
 
 /** Inbound calls to one dialled number (DID) in the period. */

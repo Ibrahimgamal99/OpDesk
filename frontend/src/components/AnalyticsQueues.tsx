@@ -18,9 +18,13 @@ import { Alert, Badge, Card, Dropdown, EmptyState, Tooltip } from './ui';
 import { FigureCard, VERDICT_TONE, type Metric } from './FigureCards';
 import { AnalyticsExportButton } from './AnalyticsExport';
 
-interface HeatmapProps { data: HeatmapData }
+interface HeatmapProps {
+  data: HeatmapData;
+  /** A cell's tooltip; the default speaks of queue calls and their abandoned ones. */
+  cellTip?: (day: string, hour: string, count: number, second: number) => string;
+}
 
-function Heatmap({ data }: HeatmapProps) {
+export function Heatmap({ data, cellTip }: HeatmapProps) {
   const { t } = useTranslation();
   const { matrix, abandoned_matrix, labels } = data;
 
@@ -47,8 +51,9 @@ function Heatmap({ data }: HeatmapProps) {
               const count = matrix[dayIdx]?.[hr] ?? 0;
               const abandoned = abandoned_matrix[dayIdx]?.[hr] ?? 0;
               const intensity = count / maxVal;
-              const tip = t('analytics.queues.heatmapCell', '{{day}} {{hour}}: {{count}} calls ({{abandoned}} abandoned)',
-                { day, hour: labels.hours[hr], count, abandoned });
+              const tip = cellTip ? cellTip(day, labels.hours[hr], count, abandoned)
+                : t('analytics.queues.heatmapCell', '{{day}} {{hour}}: {{count}} calls ({{abandoned}} abandoned)',
+                  { day, hour: labels.hours[hr], count, abandoned });
               return (
                 // The cell's tint is data, so only its alpha travels inline; the colour
                 // itself stays in analytics.css (.an-heatmap-cell).

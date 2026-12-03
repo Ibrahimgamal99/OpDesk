@@ -325,6 +325,17 @@ export class AnalyticsController {
     return guarded('analytics queue performance', () => this.queues(req));
   }
 
+  /** Calls by result and who ended the answered ones (Overview: Call results, Who ended the call). */
+  @Get('/api/analytics/call-mix')
+  @Auth({ scope: 'analytics:read' })
+  async analyticsCallMix(@Req() req: Request) {
+    const [dateFrom, dateTo] = dateRange(req);
+    return guarded('analytics call mix', async () => {
+      const [allowedQueues, allowedAgents] = analyticsScope(principal(req));
+      return analyticsModule.computeCallMix(dateFrom, dateTo, allowedQueues, allowedAgents);
+    });
+  }
+
   /** Per-agent KPI table with 7-day trend. Roles: admin, supervisor. */
   @Get('/api/analytics/agent-performance')
   @Auth({ scope: 'analytics:read' })
