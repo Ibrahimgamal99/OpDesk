@@ -261,3 +261,64 @@ describe('supervision targets the exact channel', () => {
     expect(await m.listenToCall('200', '101')).toBe(false);
   });
 });
+
+describe('transfers on any phone: the live calls follow', () => {
+  const statusReply = (channels: Array<Record<string, string>>): AmiMessage[] =>
+    [{ Response: 'Success' }, ...channels.map((c) => ({ Event: 'Status', ...c }))];
+
+  test('a stale entry (channel gone, older than the guard) is dropped; a fresh or live one is kept', async () => {
+    const { m } = setup();
+    const now = new Date(2026, 11, 3, 12, 0, 0);
+    const old = new Date(now.getTime() - 60_000);
+    m.activeCalls.set('1001', { channel: 'PJSIP/1001-00000070', start_time: old, linkedid: '2700.1' });
+    m.activeCalls.set('1002', { channel: 'PJSIP/1002-00000071', start_time: new Date(now.getTime() - 2_000) });
+    m.activeCalls.set('1003', { channel: 'PJSIP/1003-00000072', start_time: old });
+    m.sendActionWithEvents = jest.fn(async () => statusReply([
+      { Channel: 'PJSIP/1003-00000072', ChannelState: '6', ChannelStateDesc: 'Up' },
+    ]));
+    const seen: AmiMessage[] = [];
+    m.registerEventCallback((p) => { seen.push(p); });
+    expect(await m.pruneStaleCalls(now)).toEqual(['1001']);
+    expect(m.activeCalls.has('1001')).toBe(false);
+    // Presence and the live-state broadcaster hear of it (no AMI event would tell them).
+    expect(seen).toEqual([{ Event: 'Hangup', Channel: 'PJSIP/1001-00000070', Synthetic: 'resync' }]);
+    expect(m.activeCalls.has('1002')).toBe(true); // too new to judge
+    expect(m.activeCalls.has('1003')).toBe(true);
+  });
+
+  test('an extension with another live channel is not pruned', async () => {
+    const { m } = setup();
+    const now = new Date();
+    m.activeCalls.set('1001', { channel: 'PJSIP/1001-00000080', start_time: new Date(now.getTime() - 60_000) });
+    m.sendActionWithEvents = jest.fn(async () => statusReply([
+      { Channel: 'PJSIP/1001-00000081', ChannelState: '6', ChannelStateDesc: 'Up' },
+    ]));
+    expect(await m.pruneStaleCalls(now)).toEqual([]);
+  });
+
+  test('after an attended transfer the target shows the customer, not the agent who consulted', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    try {
+      const { m, ev } = setup();
+      m.connected = true;
+      (m as unknown as { running: boolean }).running = true;
+      // 1002 was consulted by 1001: its entry says it talks to 1001.
+      m.activeCalls.set('1002', { channel: 'PJSIP/1002-00000090', caller: '1001', original_destination: '1001', start_time: new Date() });
+      await ev({
+        Event: 'AttendedTransfer', Result: 'Success', OrigTransfererChannel: 'PJSIP/1001-00000088',
+        SecondTransfererChannel: 'PJSIP/1001-00000089', TransfereeChannel: 'PJSIP/trunk-00000087',
+        TransferTargetChannel: 'PJSIP/1002-00000090',
+      });
+      m.sendActionWithEvents = jest.fn(async () => statusReply([
+        { Channel: 'PJSIP/1002-00000090', ChannelState: '6', ChannelStateDesc: 'Up', CallerIDNum: '1002', ConnectedLineNum: '0791234567', Linkedid: '2900.1' },
+        { Channel: 'PJSIP/trunk-00000087', ChannelState: '6', ChannelStateDesc: 'Up', CallerIDNum: '0791234567', Linkedid: '2900.1' },
+      ]));
+      await jest.advanceTimersByTimeAsync(1_600);
+      expect(m.activeCalls.has('1001')).toBe(false);
+      expect(m.displayNumber(m.activeCalls.get('1002')!, '1002')).toBe('0791234567');
+      m.stopQueueReconcile();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

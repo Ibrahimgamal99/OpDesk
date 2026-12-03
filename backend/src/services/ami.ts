@@ -112,6 +112,11 @@ export const EVENT_TIMEOUT = 1.0;
 export const AMI_RECONNECT_MIN_DELAY = 3.0; // seconds, first backoff after an unexpected disconnect
 export const AMI_RECONNECT_MAX_DELAY = 30.0; // seconds, backoff ceiling
 export const QUEUE_RECONCILE_INTERVAL = 10.0; // seconds between waiting-caller reconciles
+/** Seconds after a transfer event before active calls are re-read from Asterisk (twice: the
+ *  second read catches the Local-channel clean-up a blind transfer leaves behind). */
+export const TRANSFER_RESYNC_DELAYS = [1.5, 5.0];
+/** An active-call entry whose channel Asterisk no longer lists, and older than this, is stale. */
+export const STALE_CALL_MIN_AGE_SECS = 15;
 // Queue sync retries: up to a minute for app_queue to load after an Asterisk start.
 export const QUEUE_SYNC_ATTEMPTS = 30;
 export const QUEUE_SYNC_RETRY_SECS = 2;
@@ -183,6 +188,7 @@ const WATCHED_EVENTS: ReadonlySet<string> = new Set([
   'QueueMemberPause', 'QueueMemberPaused', 'QueueMemberUnpause',
   'QueueMemberRingInUse', 'QueueSummary',
   'AgentCalled', 'AgentConnect', 'AgentComplete',
+  'BlindTransfer', 'AttendedTransfer',
   'UserEvent',
 ]);
 
@@ -374,6 +380,10 @@ export class AMIExtensionsMonitor {
   private stopRequested = false;
   private dispatchChain: Promise<void> = Promise.resolve();
   private queueReconcileTimer: NodeJS.Timeout | null = null;
+  /** Extensions a transfer touched: their next resync takes the far end from ConnectedLine. */
+  private transferredExts: Set<string> = new Set();
+  private transferResyncTimers: NodeJS.Timeout[] = [];
+  private reconcileTicks = 0;
 
   // Live state
   extensions: Map<string, AmiMessage> = new Map(); // ext -> last ExtensionStatus response
@@ -917,6 +927,13 @@ export class AMIExtensionsMonitor {
         destination: connected,
         original_destination: meaningful(connected) ? connected : dget(info, 'original_destination', ''),
       });
+      // A transfer changed who this extension talks to: the far end is the connected line now,
+      // not the caller / number the call started with (which displayNumber would keep showing).
+      if (this.transferredExts.has(ext) && meaningful(connected) && connected !== ext) {
+        info['caller'] = connected;
+        info['original_destination'] = connected;
+        delete info['queue_caller'];
+      }
       // Python keyed by ext with "last channel wins"; keep that.
       newActive.set(ext, info);
       if ((state || 'Up') === 'Up' && RE_DEVICE_CHANNEL.test(ch)) newAnswered.set(ch, ext);
@@ -2900,6 +2917,11 @@ export class AMIExtensionsMonitor {
     this.queueReconcileTimer = setInterval(() => {
       if (!this.connected || !this.running) return;
       this.reconcileQueueEntries().catch((e) => log.debug('queue reconcile: %s', errText(e)));
+      // Every third tick (30 s), and only with calls on screen: one Status read.
+      this.reconcileTicks += 1;
+      if (this.activeCalls.size && this.reconcileTicks % 3 === 0) {
+        this.pruneStaleCalls().catch((e) => log.debug('stale-call prune: %s', errText(e)));
+      }
     }, QUEUE_RECONCILE_INTERVAL * 1000);
     this.queueReconcileTimer.unref();
   }
@@ -2907,6 +2929,114 @@ export class AMIExtensionsMonitor {
   stopQueueReconcile(): void {
     if (this.queueReconcileTimer) clearInterval(this.queueReconcileTimer);
     this.queueReconcileTimer = null;
+    for (const t of this.transferResyncTimers) clearTimeout(t);
+    this.transferResyncTimers = [];
+  }
+
+  /**
+   * Drop active-call entries whose channel Asterisk no longer lists. A transfer done on a desk
+   * phone can end a leg without the Hangup this tracker expects (masquerades, Local-channel
+   * optimisation), and the extension then showed a call that was over until AMI reconnected.
+   * Only entries older than STALE_CALL_MIN_AGE_SECS: a channel created while Status was
+   * answering is not in the list yet.
+   */
+  async pruneStaleCalls(now: Date = new Date()): Promise<string[]> {
+    const msgs = await this.sendActionWithEvents('Status', null, 'StatusComplete');
+    if (!msgs || !msgs.length || !/Success/i.test(msgs[0]['Response'] || '')) return [];
+    const live = new Set<string>();
+    const liveExts = new Set<string>();
+    for (const m of msgs.slice(1)) {
+      if (m['Event'] !== 'Status' || !m['Channel']) continue;
+      live.add(m['Channel']);
+      const e = extFromChannel(m['Channel']);
+      if (e) liveExts.add(e);
+    }
+    const pruned: string[] = [];
+    const gone: string[] = [];
+    for (const [ext, info] of [...this.activeCalls]) {
+      const ch = pyStr(info['channel'] || '');
+      // The extension still has a live channel (renamed, or a second call): not stale.
+      if (!ch || live.has(ch) || liveExts.has(ext)) continue;
+      const started = info['start_time'] instanceof Date ? info['start_time'].getTime() : now.getTime();
+      if (now.getTime() - started < STALE_CALL_MIN_AGE_SECS * 1000) continue;
+      this.activeCalls.delete(ext);
+      if (!info['ended']) this.parkEndedCall(ext, info);
+      this.ch2ext.delete(ch);
+      this.answeredCh.delete(ch);
+      pruned.push(ext);
+      gone.push(ch);
+    }
+    if (pruned.length) {
+      log.info('Stale call entries dropped (channel gone): %s', pruned.join(', '));
+      await this.announceCallChanges(gone);
+    }
+    return pruned;
+  }
+
+  /**
+   * Tell the event callbacks (agent presence, the live-state broadcaster) that calls ended
+   * without an AMI event: a resync or a prune changed active_calls, and the browser only hears
+   * of a change when an event comes through. One synthetic Hangup per channel that is gone,
+   * else one channel-less nudge so the broadcaster still sends the corrected state.
+   */
+  private async announceCallChanges(goneChannels: string[]): Promise<void> {
+    const events: AmiMessage[] = goneChannels.length
+      ? goneChannels.map((ch) => ({ Event: 'Hangup', Channel: ch, Synthetic: 'resync' }))
+      : [{ Event: 'Newstate', Synthetic: 'resync' }];
+    for (const p of events) {
+      for (const callback of [...this.eventCallbacks]) {
+        try {
+          const r = callback(p);
+          if (r instanceof Promise) await r;
+        } catch (e) {
+          log.debug('resync callback failed: %s', errText(e));
+        }
+      }
+    }
+  }
+
+  /** The extensions on the channels an AMI transfer event names. */
+  transferEventExts(p: AmiMessage): string[] {
+    const keys = ['TransfererChannel', 'TransfereeChannel', 'OrigTransfererChannel', 'SecondTransfererChannel',
+      'TransferTargetChannel'];
+    const out = new Set<string>();
+    for (const k of keys) {
+      const ext = extFromChannel(p[k] || '');
+      if (ext) out.add(ext);
+    }
+    return [...out];
+  }
+
+  /**
+   * A transfer (blind or attended, from any phone): who talks to whom changed under the
+   * tracker, which follows Dial / Bridge / Hangup per extension. Re-read the live channels
+   * from Asterisk shortly after, so the Active Calls rows show the new far end and no leg the
+   * transfer ended is left behind.
+   */
+  private onTransfer(p: AmiMessage): void {
+    for (const ext of this.transferEventExts(p)) this.transferredExts.add(ext);
+    log.info('📞 %s (%s): resyncing active calls', p['Event'] || 'Transfer', p['Result'] || 'no result');
+    for (const t of this.transferResyncTimers) clearTimeout(t);
+    this.transferResyncTimers = TRANSFER_RESYNC_DELAYS.map((secs, i) => {
+      const t = setTimeout(() => {
+        if (!this.connected || !this.running) return;
+        const before = new Set(this.answeredCh.keys());
+        this.syncActiveCalls()
+          .then(() => this.announceCallChanges([...before].filter((ch) => !this.answeredCh.has(ch))))
+          .catch((e) => log.debug('transfer resync: %s', errText(e)))
+          .finally(() => { if (i === TRANSFER_RESYNC_DELAYS.length - 1) this.transferredExts.clear(); });
+      }, secs * 1000);
+      t.unref();
+      return t;
+    });
+  }
+
+  evBlindTransfer(p: AmiMessage): void {
+    this.onTransfer(p);
+  }
+
+  evAttendedTransfer(p: AmiMessage): void {
+    this.onTransfer(p);
   }
 
   /**
