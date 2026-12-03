@@ -74,7 +74,7 @@
 }
 
 .an-table th {
-  text-align: left;
+  text-align: start;
   padding: 9px 12px;
   color: var(--text-muted, var(--text-muted));
   font-weight: 600;
@@ -115,8 +115,9 @@
   filter: brightness(1.06);
 }
 
+/* Figures sit at the end of their column under an end-aligned header, as in ui/Table. */
 .an-table .num {
-  text-align: center;
+  text-align: end;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
 }
@@ -135,7 +136,7 @@
    SLA cell (badge + mini bar)
    --------------------------------------------------------------------------- */
 .an-sla-cell {
-  display: flex;
+  display: inline-flex;
   flex-direction: column;
   gap: 4px;
   min-width: 72px;
@@ -326,8 +327,9 @@
   text-align: right;
 }
 
-[dir="rtl"] .an-table .num {
-  text-align: center;
+[dir="rtl"] /* Figures sit at the end of their column under an end-aligned header, as in ui/Table. */
+.an-table .num {
+  text-align: end;
 }
 
 [dir="rtl"] .an-table th.sticky,

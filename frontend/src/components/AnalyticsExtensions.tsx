@@ -36,16 +36,16 @@ export function AnalyticsExtensions({ dateRange }: { dateRange: DateRange }) {
   const columns: Column<ExtensionStats>[] = [
     { key: 'extension', header: t('fields.extension', 'Extension'), primary: true,
       cell: (x) => <div className="u-col"><span className="u-semibold">{x.name && x.name !== x.extension ? x.name : x.extension}</span><span className="u-fg-muted u-text-xs u-mono">{x.extension}</span></div> },
-    { key: 'total', ...head('total', t('analytics.queues.total', 'Total'), 'Every call this extension took part in: inbound, outbound and internal.'), align: 'end', cell: (x) => <span className="u-mono u-semibold">{n(x.total_calls)}</span> },
-    { key: 'in', header: t('direction.inbound', 'Inbound'), align: 'end', cell: (x) => <span className="u-mono">{n(x.inbound_calls)}</span> },
-    { key: 'inAns', header: t('metrics.answered', 'Answered'), align: 'end', cell: (x) => <span className="u-mono">{n(x.inbound_answered)}</span> },
+    { key: 'total', ...head('total', t('analytics.queues.total', 'Total'), 'Every call this extension took part in: inbound, outbound and internal.'), align: 'end', cell: (x) => <span className="u-semibold">{n(x.total_calls)}</span> },
+    { key: 'in', header: t('direction.inbound', 'Inbound'), align: 'end', cell: (x) => n(x.inbound_calls) },
+    { key: 'inAns', header: t('metrics.answered', 'Answered'), align: 'end', cell: (x) => n(x.inbound_answered) },
     { key: 'missed', ...head('missed', t('analytics.agents.missed', 'Missed'), 'Inbound calls that rang this extension and were not answered.'), align: 'end',
-      cell: (x) => <span className={`u-mono${x.missed_calls ? ' u-fg-danger' : ''}`}>{n(x.missed_calls)}</span> },
-    { key: 'out', header: t('direction.outbound', 'Outbound'), align: 'end', cell: (x) => <span className="u-mono">{n(x.outbound_calls)}</span> },
-    { key: 'outAns', ...head('outAns', t('analytics.extensions.outAnswered', 'Out answered'), 'Outbound calls the other side picked up.'), align: 'end', cell: (x) => <span className="u-mono">{n(x.outbound_answered)}</span> },
-    { key: 'internal', ...head('internal', t('direction.internal', 'Internal'), 'Calls to or from another extension; a call between two extensions counts for both.'), align: 'end', cell: (x) => <span className="u-mono">{n(x.internal_calls)}</span> },
-    { key: 'talk', header: t('metrics.talkTime', 'Talk time'), align: 'end', cell: (x) => <span className="u-mono">{fmtSecs(x.talk_secs)}</span> },
-    { key: 'aht', header: t('metrics.aht', 'AHT'), align: 'end', cell: (x) => <span className="u-mono">{fmtSecs(x.aht_secs)}</span> },
+      cell: (x) => <span className={x.missed_calls ? 'u-fg-danger' : undefined}>{n(x.missed_calls)}</span> },
+    { key: 'out', header: t('direction.outbound', 'Outbound'), align: 'end', cell: (x) => n(x.outbound_calls) },
+    { key: 'outAns', ...head('outAns', t('analytics.extensions.outAnswered', 'Out answered'), 'Outbound calls the other side picked up.'), align: 'end', cell: (x) => n(x.outbound_answered) },
+    { key: 'internal', ...head('internal', t('direction.internal', 'Internal'), 'Calls to or from another extension; a call between two extensions counts for both.'), align: 'end', cell: (x) => n(x.internal_calls) },
+    { key: 'talk', header: t('metrics.talkTime', 'Talk time'), align: 'end', cell: (x) => fmtSecs(x.talk_secs) },
+    { key: 'aht', header: t('metrics.aht', 'AHT'), align: 'end', cell: (x) => fmtSecs(x.aht_secs) },
   ];
   return (
     <div className="u-col u-gap-4">

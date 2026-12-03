@@ -190,7 +190,7 @@ export function AnalyticsAgents({ dateRange }: Props) {
         <td className="num">{fmtSecs(a.aht_secs)}</td>
       );
       case 'sla_contribution_pct': return (
-        <td>
+        <td className="num">
                       {a.sla_contribution_pct !== null ? (
                         <div className="an-sla-cell">
                           <Badge tone={a.sla_contribution_pct >= 80 ? 'success' : 'danger'}>
@@ -285,7 +285,7 @@ export function AnalyticsAgents({ dateRange }: Props) {
                       className={[
                         sortKey === c.key ? 'sorted' : '',
                         c.key === 'agent_name' ? 'sticky' : '',
-                        c.key !== 'agent_name' ? 'num' : '',
+                        c.key !== 'agent_name' && c.key !== 'rank' ? 'num' : '',
                       ].filter(Boolean).join(' ')}
                       onClick={() => toggleSort(c.key)}
                     >

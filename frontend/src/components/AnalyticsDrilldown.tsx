@@ -293,17 +293,17 @@ export function AnalyticsDrilldown({ dateRange, initial }: Props) {
                   <th>{t('analytics.drilldown.dst', 'Destination')}</th>
                   <th>{t('fields.queue', 'Queue')}</th>
                   <th>{t('fields.agent', 'Agent')}</th>
-                  <th>
+                  <th className="num">
                     {t('fields.duration', 'Duration')}
                     {tip('analytics.tip.drilldown.duration', t('fields.duration', 'Duration'),
                       'How long the whole call lasted, ringing included.')}
                   </th>
-                  <th>
+                  <th className="num">
                     {t('analytics.drilldown.talk', 'Talk')}
                     {tip('analytics.tip.drilldown.talk', t('analytics.drilldown.talk', 'Talk'),
                       'How long the two people were actually connected.')}
                   </th>
-                  <th>
+                  <th className="num">
                     {t('analytics.drilldown.waitTime')}
                     {tip('analytics.tip.drilldown.wait', t('analytics.drilldown.waitTime'),
                       'How long the caller waited before someone picked up. Queue calls only.', 'duration − talk')}

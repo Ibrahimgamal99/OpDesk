@@ -4964,8 +4964,12 @@ select.form-input option:checked {
 
 .ui-table--clickable tbody tr { cursor: pointer; }
 
-.ui-td--end    { text-align: end; }
-.ui-td--center { text-align: center; }
+/* Scoped to the table so they beat `.ui-table th { text-align: start }`: unscoped, a
+   number column's header stayed at the start while its figures sat at the end, and
+   every figure read as shifted away from its title. Figures use tabular digits so
+   35 and 15 line up digit for digit. */
+.ui-table .ui-td--end    { text-align: end; font-variant-numeric: tabular-nums; }
+.ui-table .ui-td--center { text-align: center; }
 .ui-td--primary { color: var(--text-primary); font-weight: var(--weight-medium); }
 
 /* A sortable header is a button, so it has to lose the button chrome and inherit
@@ -5035,6 +5039,8 @@ select.form-input option:checked {
        sits at the end of its row, so the desktop modifiers must not apply. */
     text-align: start;
   }
+  .ui-table td.ui-td--end,
+  .ui-table td.ui-td--center { text-align: start; }
 
   .ui-table td[data-label]::before {
     content: attr(data-label);
