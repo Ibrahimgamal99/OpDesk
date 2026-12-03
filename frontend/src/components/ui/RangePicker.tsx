@@ -38,14 +38,20 @@ export interface RangePreset {
 
 export interface RangePickerProps {
   value: { from: string; to: string };
-  onChange: (r: { from: string; to: string }) => void;
-  presets: RangePreset[];
+  /** `preset` is the key of the preset row picked; absent for a custom date. */
+  onChange: (r: { from: string; to: string }, preset?: string) => void;
+  /**
+   * The preset rows, or a function that builds them. Pass the function: it is called each
+   * time the picker draws (opening it redraws it), so "Today" is today's date even on a page
+   * left open overnight. A ready array is only as fresh as the parent's last render.
+   */
+  presets: RangePreset[] | (() => RangePreset[]);
   /** Names the control for assistive tech. Translated at the call site. */
   label: string;
   /** Heading for the from/to section. Translated at the call site. */
   customLabel: string;
-  /** Latest selectable day, ISO. Defaults to open-ended. */
-  max?: string;
+  /** Latest selectable day, ISO, or a function giving it (fresh on every draw). Defaults to open-ended. */
+  max?: string | (() => string);
   /** BCP-47 tag for the trigger's date formatting. Defaults to the browser's. */
   locale?: string;
   className?: string;
@@ -62,9 +68,11 @@ function formatRange(from: string, to: string, locale?: string): string {
 }
 
 export function RangePicker({
-  value, onChange, presets, label, customLabel, max, locale, className,
+  value, onChange, presets: presetsIn, label, customLabel, max: maxIn, locale, className,
 }: RangePickerProps) {
   const [open, setOpen] = useState(false);
+  const presets = typeof presetsIn === 'function' ? presetsIn() : presetsIn;
+  const max = typeof maxIn === 'function' ? maxIn() : maxIn;
 
   const selected = presets.find(p => p.from === value.from && p.to === value.to);
   const current = selected ? selected.label : formatRange(value.from, value.to, locale);
@@ -100,7 +108,7 @@ export function RangePicker({
             key={p.key}
             className="ui-range-preset"
             aria-pressed={selected?.key === p.key}
-            onClick={() => { onChange({ from: p.from, to: p.to }); setOpen(false); }}
+            onClick={() => { onChange({ from: p.from, to: p.to }, p.key); setOpen(false); }}
           >
             <span>{p.label}</span>
             {/* Marks the selection instead of filling the row with accent: a

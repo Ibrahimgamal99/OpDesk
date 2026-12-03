@@ -7,7 +7,7 @@ import { messageOf, raiseFor } from '../lib/api';
 import type { AuditLogEntry } from '../types';
 import { presentOptions, showFilter } from '../lib/filters';
 import { PageRange } from './PageRange';
-import { quickRanges, type DateRange } from './analyticsUtils';
+import { useRollingDateRange } from './analyticsUtils';
 import {
   Alert, Badge, Dropdown, EmptyState, Loading, Page, SearchInput, Table, Toolbar, type BadgeTone, type Column,
 } from './ui';
@@ -64,7 +64,7 @@ export function AuditPanel({ tabStrip }: { tabStrip: React.ReactNode }) {
   const [action, setAction] = useState('');
   const [entityType, setEntityType] = useState('');
   const [actor, setActor] = useState('');
-  const [range, setRange] = useState<DateRange>(() => quickRanges()['30d']);
+  const [range, setRange] = useRollingDateRange('30d');
 
   // Only the newest request may paint: a slow, older filter must not replace the current one.
   const seqRef = useRef(0);

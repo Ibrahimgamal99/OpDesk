@@ -367,9 +367,12 @@ export function classifyCdrDirection(cdr: Row): string {
   const isPstn = (n: string) => /^\+?\p{Nd}{7,15}$/u.test(n);
   const isFeature = (n: string) => /^\*\p{Nd}+$/u.test(n);
 
-  const srcExt = isExt(src);
+  // An outbound call's src is often the trunk's caller ID (FreePBX rewrites it), not the
+  // extension: the origin channel (PJSIP/1001-...) still names who placed the call.
+  const viaExtChannel = !isExt(src) && EXT_CHANNEL.test(pyStr(dgetOr(cdr, 'channel', '')));
+  const srcExt = isExt(src) || viaExtChannel;
   const dstExt = isExt(dst);
-  const srcPstn = isPstn(src);
+  const srcPstn = isPstn(src) && !viaExtChannel;
   const dstPstn = isPstn(dst);
 
   // Vote 1: Context (weight 4). Incoming keywords include any IVR.
@@ -500,6 +503,17 @@ export function convertChannelToExtension(dstchannel: unknown, channel: unknown)
 // to say whose hangup it was.
 export const EXT_CHANNEL = /^(?:PJSIP|SIP|IAX2)\/(\p{Nd}{2,6})-/u;
 export const LOCAL_EXT_CHANNEL = /^Local\/(\p{Nd}{2,6})@/u;
+
+/**
+ * Who placed an outbound call, for Call History's From: the extension on the origin channel
+ * (PJSIP/1001-...). FreePBX rewrites `src` to the outbound route's or trunk's caller ID, so
+ * on many outbound calls `src` is the trunk's number, not the agent. Null when the origin
+ * channel is not an extension's (a Local channel, a trunk): `src` is then kept.
+ */
+export function originExtension(cdr: Row): string | null {
+  const m = EXT_CHANNEL.exec(pyStr(dgetOr(cdr, 'channel', '')));
+  return m ? m[1] : null;
+}
 
 /**
  * ['agent', ext] for an extension's channel -- its device, or the Local leg a queue or
@@ -746,9 +760,12 @@ export function callLogRow(cdr: Row, facts: CelFacts | null | undefined): Row {
     ? callEndedBy(dget(cdr, 'channel'), dget(cdr, 'dstchannel'), facts as CelFacts, (Number(talk) || 0) > 0)
     : {};
 
+  // Outbound: From is the agent's extension, not the trunk caller ID FreePBX wrote into src.
+  const origin = callType === 'OUT' ? originExtension(cdr) : null;
+
   return {
     calldate: dget(cdr, 'calldate'),
-    src: dget(cdr, 'src'),
+    src: origin ?? dget(cdr, 'src'),
     dst: dget(cdr, 'dst'),
     phone_number: phoneNumber,
     // The caller-ID name is the remote party's only on an inbound call.

@@ -51,9 +51,12 @@ export const CallNotificationUpdate = v.model({
 // The CSV export's row cap: a month of a busy queue, and still one bounded query.
 export const CALL_LOG_EXPORT_MAX_ROWS = 50_000;
 
-/** date_from as the list route defaults it: UTC today - 30 days, when no date was given. */
+/** date_from as the list route defaults it: 30 days before today on the PBX's clock, when no
+ *  date was given. Local, not UTC: toISOString() is a day behind for two hours every night here. */
 function defaultDateFrom(): string {
-  return new Date(Date.now() - 30 * 86400 * 1000).toISOString().slice(0, 10);
+  const d = new Date();
+  d.setDate(d.getDate() - 30);
+  return dateIso(d);
 }
 
 /** A comma-separated and/or repeated query parameter, upper/lower-cased as asked; null when absent. */

@@ -19,6 +19,11 @@ import type { InvitationAcceptOptions } from 'sip.js';
 import { rlog, remoteLogEnabled } from './remoteLog';
 import { computeCallStats, type CallStats } from './callStats';
 
+/** How long to wait for the PBX to accept or refuse a blind transfer (REFER). */
+const REFER_ANSWER_TIMEOUT_MS = 8000;
+/** After an accepted transfer, how long to wait for the PBX's BYE before hanging up ourselves. */
+const REFER_BYE_WAIT_MS = 3000;
+
 
 export type WebPhoneStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 export type CallStatus = '' | 'dialing' | 'ringing' | 'in_call' | 'incoming' | 'error';
@@ -319,12 +324,35 @@ export class WebPhone {
       throw new Error('Invalid destination');
     }
     try {
-      await s.refer(targetUri);
-      this.log(`Transfer to ${dest} sent`, 'success');
-      // Hang up our leg so the source channel is released (server may not send BYE to us).
-      // Brief delay so the REFER is processed before BYE; avoids races on some servers.
-      await new Promise((r) => setTimeout(r, 400));
-      this.hangup();
+      // Wait for the PBX's answer to the REFER: 202 Accepted means Asterisk took the call over,
+      // a 4xx/5xx means the transfer was refused and the call is still ours. Hanging up on a
+      // timer (as before) dropped the caller on a refusal and raced Asterisk's own BYE.
+      const accepted = await new Promise<boolean>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('No answer to the transfer request')), REFER_ANSWER_TIMEOUT_MS);
+        s.refer(targetUri, {
+          requestDelegate: {
+            onAccept: () => { clearTimeout(timer); resolve(true); },
+            onReject: (res) => {
+              clearTimeout(timer);
+              reject(new Error(`Transfer refused (${res.message.statusCode} ${res.message.reasonPhrase})`));
+            },
+          },
+        }).catch((err) => { clearTimeout(timer); reject(err); });
+      });
+      if (!accepted) return;
+      this.log(`Transfer to ${dest} accepted`, 'success');
+      // Asterisk ends our leg itself once the caller is on their way (BYE). Give it a moment,
+      // then hang up ourselves if it has not, so the softphone never stays on a call it gave away.
+      await new Promise<void>((resolve) => {
+        if (s.state === SessionState.Terminated) { resolve(); return; }
+        const timer = setTimeout(() => { s.stateChange.removeListener(onState); resolve(); }, REFER_BYE_WAIT_MS);
+        const onState = (state: SessionState) => {
+          if (state === SessionState.Terminated) { clearTimeout(timer); s.stateChange.removeListener(onState); resolve(); }
+        };
+        s.stateChange.addListener(onState);
+      });
+      if (this.session === s) this.hangup();
+      else if (!this.session) this.resetCallState();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.log(`Transfer failed: ${message}`, 'error');

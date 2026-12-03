@@ -491,7 +491,12 @@
     "sipPassword": "New SIP password",
     "sipPasswordHint": "What phones and softphones register with. Leave blank to keep the current one. Changing it signs out every phone on the extension.",
     "sipPasswordRule": "The SIP password needs 8 to 64 characters, with letters and digits, and no spaces or quotes.",
-    "sipSaveFailed": "User saved, but changing the SIP password failed."
+    "sipSaveFailed": "User saved, but changing the SIP password failed.",
+    "usesSipPassword": "Same as the SIP password",
+    "useSipPasswordLabel": "Sign in to OpDesk with the SIP password",
+    "useSipPasswordHint": "Off by default: the sign-in password and the SIP password are separate. On, the sign-in password is set to the SIP password when you save (the new one above, else the current one). Later SIP password changes do not change it again.",
+    "sipPasswordUnreadable": "Could not read the extension's SIP password. Type a sign-in password, or set a new SIP password.",
+    "sipPasswordTooShort": "The SIP password is shorter than 8 characters, too short to sign in with. Set a new SIP password, or type a sign-in password."
   },
   "groups": {
     "title": "All groups",
@@ -999,14 +1004,21 @@
       "shiftResetHelp": "At this time each day status timers restart and reports split here. Nobody is logged out of their queues. Anyone left idle in Available is signed off until they come back.",
       "wrapUpLoadFailed": "Could not read the wrap-up setting.",
       "shiftResetLoadFailed": "Could not read the shift reset time.",
-      "wrapUpOffSaved": "Wrap-up auto-release turned off: agents stay in wrap-up until they finish it.",
+      "wrapUpOffSaved": "Wrap-up has no time limit: agents stay in wrap-up until they finish it.",
       "wrapUpSaved": "Wrap-up ceiling set to {{n}} s. Applies from the next completed call.",
       "wrapUpSaveFailed": "Could not save the wrap-up setting.",
       "shiftResetSaved": "The day restarts at {{time}}.",
       "shiftResetOffSaved": "Daily shift reset turned off: status timers keep running.",
       "shiftResetSaveFailed": "Could not save the shift reset time.",
       "saving": "Saving…",
-      "save": "Save changes"
+      "save": "Save changes",
+      "wrapUpMode": "Wrap-up",
+      "wrapUpModeHelp": "After-call work after a queue call. Off: the agent is Ready the moment the call ends. Up to a time limit: paused for at most the seconds below, and they can finish sooner. Until the agent finishes: paused until they press Finish. Applies from the next completed call; turning it off also ends wrap-ups in progress.",
+      "wrapUpModeOff": "Off",
+      "wrapUpModeLimit": "Up to a time limit",
+      "wrapUpModeUnlimited": "Until the agent finishes",
+      "wrapUpLimitHelp": "Longest an agent stays in wrap-up before returning to Ready ({{min}}–{{max}} s).",
+      "wrapUpDisabledSaved": "Wrap-up turned off: agents go straight to Ready after every call."
     }
   },
   "time": {

@@ -64,7 +64,7 @@ import { Badge, EmptyState, Tabs } from './components/ui';
 import { CallStatusBadge } from './components/CallStatusBadge';
 import { callStatusLabel, isCallStatus } from './components/callStatus';
 import { memberExtension } from './components/queueMemberState';
-import { quickRanges, type DateRange } from './components/analyticsUtils';
+import { useRollingDateRange } from './components/analyticsUtils';
 import type { CallNotification } from './types';
 
 type TabType = 'dashboard' | 'extensions' | 'calls' | 'queues' | 'call-log' | 'contacts' | 'groups' | 'users' | 'analytics' | 'recordings' | 'logs' | 'settings' | 'profile';
@@ -267,7 +267,7 @@ function App({ onLogout }: AppProps) {
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
-  const [dateRange, setDateRange] = useState<DateRange>(() => quickRanges()['30d']);
+  const [dateRange, setDateRange] = useRollingDateRange('30d');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [floatingPhoneOpen, setFloatingPhoneOpen] = useState(false);

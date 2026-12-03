@@ -10,6 +10,9 @@ import { fetchWithAuth } from '../auth';
 export interface DateRange {
   from: string;
   to: string;
+  /** The preset this range was picked from. Set, the range follows the calendar: "Today"
+   *  picked yesterday becomes today's date after midnight (see useRollingDateRange). */
+  preset?: QuickSelect;
 }
 
 export type QuickSelect = 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'custom';
@@ -45,6 +48,38 @@ export function quickRanges(): Record<QuickSelect, DateRange> {
     month:     { from: monthStart, to: today },
     custom:    { from: d30,       to: today },
   };
+}
+
+/**
+ * The range `r` stands for now: a preset range re-resolved against today's date (the same
+ * object when nothing changed, so effects keyed on it do not re-run), a custom range as is.
+ */
+export function rollDateRange(r: DateRange): DateRange {
+  if (!r.preset || r.preset === 'custom') return r;
+  const fresh = quickRanges()[r.preset];
+  return fresh.from === r.from && fresh.to === r.to ? r : { ...fresh, preset: r.preset };
+}
+
+/**
+ * A date-range state whose preset follows the calendar. A tab opened yesterday on "Today"
+ * kept asking for yesterday's calls; now the range is re-resolved every minute and whenever
+ * the tab comes back into view, so after midnight "Today" is today.
+ */
+export function useRollingDateRange(initial: Exclude<QuickSelect, 'custom'>): [DateRange, (r: DateRange) => void] {
+  const [range, setRange] = useState<DateRange>(() => ({ ...quickRanges()[initial], preset: initial }));
+  useEffect(() => {
+    const roll = () => setRange(rollDateRange);
+    const onVisible = () => { if (document.visibilityState === 'visible') roll(); };
+    const id = window.setInterval(roll, 60_000);
+    window.addEventListener('focus', roll);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', roll);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+  return [range, setRange];
 }
 
 export function matchQuick(range: DateRange): QuickSelect | null {

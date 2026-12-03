@@ -9,8 +9,7 @@ import {
 } from 'lucide-react';
 import { fetchWithAuth } from '../auth';
 import { PageRange } from './PageRange';
-import { quickRanges } from './analyticsUtils';
-import type { DateRange } from './analyticsUtils';
+import { useRollingDateRange } from './analyticsUtils';
 import {
   Alert, Badge, Card, Dropdown, EmptyState, Loading, Modal, Page, Pagination, SearchInput,
   Table, Tabs, Toggle, Toolbar, useActionError, useConfirm, type BadgeTone, type Column,
@@ -542,7 +541,7 @@ function DeliveriesTab({ tabStrip }: { tabStrip: React.ReactNode }) {
   const [direction, setDirection] = useState(''); // '' | inbound | outbound | internal
   // `search` is already the settled term — ui/SearchInput owns the debounce.
   const [search, setSearch] = useState('');
-  const [dateRange, setDateRange] = useState<DateRange>(() => quickRanges()['7d']);
+  const [dateRange, setDateRange] = useRollingDateRange('7d');
   const pageIndex = stack.length - 1;
   const [openRow, setOpenRow] = useState<WebhookDelivery | null>(null);
   const [detail, setDetail] = useState<Record<number, WebhookDeliveryDetail>>({});
