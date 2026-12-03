@@ -28,6 +28,8 @@ import { BACKEND_DIR, env } from '../core/config';
 import { getLogger } from '../core/logger';
 import { createTask, pyRound, sleep, time } from '../core/py';
 import * as dbm from '../db/db-manager';
+import { rebuildMixIfStretched } from './recording-mix';
+import { RECORD_SINGLE_DIR } from './dialplan';
 import { boolSetting, deleteFile, deleteRingOnlyRecording, isFile, mixFromBase, VAD_DELETE_LEGS_SETTING } from './recording';
 
 const log = getLogger('services.vad_runner');
@@ -279,6 +281,10 @@ export async function waitAndAnalyze(base: string, deleteUnanswered = false): Pr
     await deleteRingOnlyRecording(base, [mix, sp1, sp2]);
     return null;
   }
+  // With Opus on a leg MixMonitor writes the mix stretched (3x slow, 3x long); the single legs
+  // are right, so the mix is rebuilt from them once they have settled (see recording-mix.ts).
+  const mixNow = mix ?? (await mixFromBase(base));
+  if (mixNow && settled) await rebuildMixIfStretched(mixNow, sp1, sp2);
   if (sp1 || sp2) return { vad: await analyzePair(sp1, sp2), sp1, sp2 };
   return null;
 }
@@ -318,6 +324,18 @@ export function pyJsonDumpsFloats(v: unknown): string {
  */
 export async function analyzeAndStore(base: string, uniqueid: string, deleteUnanswered = false): Promise<void> {
   if (!base || !uniqueid) return;
+  inFlight.add(uniqueid);
+  try {
+    await analyzeAndStoreOnce(base, uniqueid, deleteUnanswered);
+  } finally {
+    inFlight.delete(uniqueid);
+  }
+}
+
+/** Uniqueids whose post-call run is under way, so the recovery sweep leaves them alone. */
+const inFlight = new Set<string>();
+
+async function analyzeAndStoreOnce(base: string, uniqueid: string, deleteUnanswered: boolean): Promise<void> {
   let outcome: VadOutcome | null;
   try {
     outcome = await vadExecutor.run(() => waitAndAnalyze(base, deleteUnanswered));
@@ -368,6 +386,96 @@ export async function analyzeAndStore(base: string, uniqueid: string, deleteUnan
       log.warning('Could not delete VAD leg %s: %s', f, e);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Recovery sweep: recordings whose post-call run never happened
+// ---------------------------------------------------------------------------
+
+/** Legs untouched this long belong to a call that has ended (MixMonitor writes them live). */
+export const SWEEP_MIN_AGE_S = 180;
+export const SWEEP_INTERVAL_S = 300;
+/** Today's and yesterday's day folders: a call that ended across midnight is still found. */
+export const SWEEP_DAYS = 2;
+
+/**
+ * The post-call run starts from the AMI Hangup, keyed on the recording base learned at call
+ * start, which lives only in this process's memory. A call that was up while OpDesk restarted
+ * (or ended while it was down) never got one: its mix kept MixMonitor's Opus stretch and it
+ * has no VAD row. This finds such recordings by their legs (left on disk until the run deletes
+ * them) and gives each the run it missed. A recording with a VAD row was processed already;
+ * header-only legs (an unanswered call) are left to the hangup path.
+ */
+export async function recoverMissedRecordings(now = Date.now()): Promise<number> {
+  let recovered = 0;
+  for (let d = 0; d < SWEEP_DAYS; d++) {
+    const day = new Date(now - d * 86_400_000);
+    const rel = `${day.getFullYear()}/${String(day.getMonth() + 1).padStart(2, '0')}/${String(day.getDate()).padStart(2, '0')}`;
+    const dir = path.join(RECORD_SINGLE_DIR, rel);
+    let names: string[];
+    try {
+      names = await fs.promises.readdir(dir);
+    } catch {
+      continue; // no recordings that day
+    }
+    for (const name of names) {
+      const m = /^(.*-(\d+\.\d+))-sp1\.wav$/i.exec(name);
+      if (!m) continue;
+      const base = path.join(dir, m[1]);
+      const uniqueid = m[2];
+      if (inFlight.has(uniqueid) || recoveryTried.has(uniqueid)) continue;
+      let st: fs.Stats;
+      try {
+        st = await fs.promises.stat(path.join(dir, name));
+      } catch {
+        continue; // deleted meanwhile
+      }
+      if (st.size <= 44 || now - st.mtimeMs < SWEEP_MIN_AGE_S * 1000) continue;
+      if (await dbm.getCallVadFromDb(uniqueid)) continue;
+      log.info('Recording recovery: %s missed its post-call run (base=%s)', uniqueid, base);
+      // Once per process: where VAD cannot store a row (no analyser installed) the same legs
+      // would otherwise be re-run every sweep for two days.
+      recoveryTried.add(uniqueid);
+      if (recoveryTried.size > 5000) recoveryTried.delete(recoveryTried.values().next().value as string);
+      await analyzeAndStore(base, uniqueid);
+      recovered += 1;
+    }
+  }
+  return recovered;
+}
+
+/** Uniqueids the sweep already gave a run (bounded). */
+const recoveryTried = new Set<string>();
+let sweepTimer: NodeJS.Timeout | null = null;
+let sweeping = false;
+
+/** Run the recovery sweep after startup settles, and every SWEEP_INTERVAL_S after. */
+export function startRecoverySweep(firstDelayS = 60): void {
+  if (sweepTimer) return;
+  const tick = async () => {
+    if (sweeping) return;
+    sweeping = true;
+    try {
+      const n = await recoverMissedRecordings();
+      if (n) log.info('Recording recovery: %d recording(s) processed', n);
+    } catch (e) {
+      log.warning('Recording recovery sweep failed: %s', e);
+    } finally {
+      sweeping = false;
+    }
+  };
+  const first = setTimeout(() => {
+    void tick();
+    sweepTimer = setInterval(() => void tick(), SWEEP_INTERVAL_S * 1000);
+    sweepTimer.unref();
+  }, firstDelayS * 1000);
+  first.unref();
+  sweepTimer = first;
+}
+
+export function stopRecoverySweep(): void {
+  if (sweepTimer) clearTimeout(sweepTimer); // clears an interval too
+  sweepTimer = null;
 }
 
 /**

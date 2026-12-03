@@ -26,7 +26,7 @@ import { enableMobileWake, enableQos, enableRecording, recordingHookConflicts } 
 import { startRealtime, stopRealtime } from '../services/realtime';
 import * as firewallGeoip from '../services/firewall-geoip';
 import * as sipPush from '../services/sip-push';
-import { stopVadWorker } from '../services/vad-runner';
+import { startRecoverySweep, stopRecoverySweep, stopVadWorker } from '../services/vad-runner';
 import { env } from './config';
 import { getLogger } from './logger';
 import { runtime } from './runtime';
@@ -137,6 +137,9 @@ export async function startup(): Promise<void> {
       return;
     }
     log.info('Call recording dialplan enabled on startup (format=%s)', format);
+    // Recordings whose call was up across a restart never got their post-call run (the hangup
+    // path keys it on state from call start); the sweep finds them by their leftover legs.
+    startRecoverySweep();
     const conflicts = await recordingHookConflicts();
     if (conflicts && conflicts.length) {
       // Left as is (an admin's choice is not undone at boot); Settings -> Recordings shows it.
@@ -177,6 +180,7 @@ export async function shutdown(): Promise<void> {
   await step('GeoIP firewall', () => firewallGeoip.stop());
   await step('push service', () => pushService.close());
   await step('SIP trace', () => sipTracer.stop());
+  await step('recording recovery', () => stopRecoverySweep());
   await step('VAD worker', () => stopVadWorker());
   await step('DB pools', () => closePools());
   log.info('Shutdown complete');
