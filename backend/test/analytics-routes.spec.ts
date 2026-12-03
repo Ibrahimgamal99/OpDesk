@@ -174,7 +174,7 @@ describe('drilldown', () => {
     a('computeDrilldown').mockResolvedValue({ calls: [], total: 0, page: 1, page_size: 200 });
     await ctl.analyticsDrilldown(req(SUP, { page: '0', page_size: '500', disposition: 'NO ANSWER', facets: '1', direction: 'in' }));
     expect(a('computeDrilldown')).toHaveBeenCalledWith(null, null, {
-      queueExt: null, agentExt: null, direction: 'in', dispositionFilter: 'NO ANSWER',
+      queueExt: null, agentExt: null, direction: 'in', dispositionFilter: 'NO ANSWER', appFilter: null,
       page: 1, pageSize: 200, allowedQueues: ['800'], allowedAgents: ['201', '202'],
       slaThresholds: { '800': 20 }, facets: true,
     });

@@ -7601,3 +7601,29 @@ a.btn { text-decoration: none; }
 /* Arabic letters join: letter-spacing (the uppercase kicker labels' tracking) pulls them
    apart into separate glyphs. Right-to-left text never gets any. */
 [dir='rtl'] *, [dir='rtl'] *::before, [dir='rtl'] *::after { letter-spacing: normal !important; }
+
+/* ── Figures that open their calls (lib/callExplore) ─────────────────────────────────── */
+.dcard--link { cursor: pointer; transition: border-color var(--transition-fast, .15s), box-shadow var(--transition-fast, .15s); }
+.dcard--link:hover { border-color: var(--accent-primary); box-shadow: 0 0 0 1px rgb(var(--accent-primary-rgb) / 0.25); }
+.dcard-open {
+  margin-inline-start: auto; display: inline-flex; align-items: center; justify-content: center;
+  inline-size: 26px; block-size: 26px; border-radius: var(--radius-sm);
+  background: none; border: 1px solid transparent; color: var(--text-muted); cursor: pointer;
+}
+.dcard--link:hover .dcard-open, .dcard-open:focus-visible { color: var(--accent-primary); border-color: var(--border-subtle); }
+.dcard-open:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+[dir='rtl'] .dcard-open svg, [dir='rtl'] .dcard-link-icon { transform: scaleX(-1); }
+.dcard-link-icon { margin-inline-start: var(--space-1); color: var(--text-muted); vertical-align: middle; }
+.dcard-link:hover .dcard-link-icon { color: var(--accent-primary); }
+.dcard-metric--link { cursor: pointer; border-radius: var(--radius-sm); }
+.dcard-metric--link:hover { background: var(--bg-tertiary); }
+.dcard-metric--link:hover .dcard-link { color: var(--accent-primary); }
+.dcard-part-link {
+  background: none; border: 0; padding: 0 var(--space-1); margin: 0; font: inherit; color: inherit;
+  cursor: pointer; border-radius: var(--radius-sm);
+}
+.dcard-part-link:hover { color: var(--accent-primary); text-decoration: underline; text-underline-offset: 3px; }
+.dcard-part-link:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+.an-chart-clickable .recharts-bar-rectangle { cursor: pointer; }
+/* A metric's value as a button keeps the metric's own figure style (size, weight, tone). */
+.dcard-metric .dcard-link { font: inherit; }

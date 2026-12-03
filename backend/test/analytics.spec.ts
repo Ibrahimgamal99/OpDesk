@@ -626,6 +626,20 @@ describe('drilldown', () => {
     expect(unknown.total).toBe(0);
   });
 
+  test('several statuses, comma-separated; queue / direct', async () => {
+    mocked(callLog).mockResolvedValue([
+      call({ linkedid: 'a' }),
+      call({ linkedid: 'd', status: 'DROPPED' }),
+      call({ linkedid: 'm', status: 'MISSED', app: 'direct', dst: '201' }),
+      call({ linkedid: 'o', status: 'ANSWERED', call_type: 'OUT', app: 'direct', dst: '0100' }),
+    ]);
+    const ids = async (o: A.DrilldownOptions) =>
+      (await A.computeDrilldown('2026-10-05', '2026-10-05', o)).calls.map((c: { linkedid: string }) => c.linkedid).sort();
+    expect(await ids({ dispositionFilter: 'ANSWERED,DROPPED', direction: 'IN' })).toEqual(['a', 'd']);
+    expect(await ids({ appFilter: 'queue' })).toEqual(['a', 'd']);
+    expect(await ids({ appFilter: 'direct' })).toEqual(['m']);
+  });
+
   test('filter values: statuses, retired spellings and raw CDR dispositions', () => {
     expect(A.drilldownStatusFilter('no answer')).toBe('UNANSWERED');
     expect(A.drilldownStatusFilter('NO_ANSWER')).toBe('UNANSWERED');

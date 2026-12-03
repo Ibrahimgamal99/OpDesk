@@ -1407,7 +1407,14 @@
       "callCount_other": "{{count}} calls"
     },
     "explore": {
-      "show": "Show these calls"
+      "show": "Show these calls",
+      "openNamed": "Show the {{name}} calls",
+      "talked": "Answered (all conversations)",
+      "notTalked": "Unanswered (every outcome)",
+      "route": "Route",
+      "anyRoute": "Queue and direct",
+      "viaQueue": "Through a queue",
+      "direct": "Direct (inbound)"
     },
     "my": {
       "split": "{{in}} in · {{out}} out",

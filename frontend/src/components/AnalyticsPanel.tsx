@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { BarChart3, LayoutDashboard, Users, ListFilter, Layers, SlidersHorizontal, UserCheck } from 'lucide-react';
 import { Page, Tabs } from './ui';
@@ -50,10 +51,29 @@ function TeamAnalytics({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
   // drilldown so each click starts from that figure's filters.
   const [customizing, setCustomizing] = useState<LayoutPage | null>(null);
   const [explore, setExplore] = useState<{ filter: ExploreFilter; n: number }>({ filter: {}, n: 0 });
-  const openExplore = (filter: ExploreFilter) => {
+  // A figure anywhere in the app links here (lib/callExplore): /analytics?tab=drilldown&status=..
+  // opens the drilldown on those calls, in the figure's own period when it names one. The
+  // link is read once and cleared, so a reload or the back button does not reapply it.
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.get('tab') !== 'drilldown') return;
+    const filter: ExploreFilter = {
+      disposition: q.get('status') ?? undefined,
+      direction: q.get('direction') ?? undefined,
+      queue: q.get('queue') ?? undefined,
+      agent: q.get('agent') ?? undefined,
+      app: q.get('app') ?? undefined,
+    };
+    const from = q.get('date_from');
+    const to = q.get('date_to');
+    if (from && to && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)) onDateRangeChange({ from, to });
     setExplore((e) => ({ filter, n: e.n + 1 }));
     setTab('drilldown');
-  };
+    navigate('/analytics', { replace: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search]);
 
   const tabs = [
     { key: 'overview',  label: t('analytics.nav.overview'),  icon: <LayoutDashboard size={14} /> },
@@ -86,7 +106,7 @@ function TeamAnalytics({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
       }
       tabs={<Tabs tabs={tabs} active={tab} onChange={(k) => setTab(k as AnalyticsTab)} ariaLabel={t('nav.analytics')} />}
     >
-      {tab === 'overview'  && <AnalyticsOverview  dateRange={dateRange} onExplore={openExplore} />}
+      {tab === 'overview'  && <AnalyticsOverview  dateRange={dateRange} />}
       {tab === 'queues'    && <AnalyticsQueues    dateRange={dateRange} />}
       {tab === 'agents'    && <AnalyticsAgents    dateRange={dateRange} />}
       {tab === 'adherence' && <AnalyticsAdherence dateRange={dateRange} typeFilter={adherenceType} />}
