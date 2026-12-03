@@ -718,35 +718,99 @@ export class AgentStateManager {
       await this.applyDndUnlocked(ext, false, source, { setFlag: true, restore: false });
     }
     const st = this.states.get(ext);
-    const breakReason = st && st.state === NOT_READY ? st.reason_code : null;
     const joined: string[] = [];
-    for (const q of queues) {
-      const existing = this.monitor.memberInterfacesFor(ext, q);
-      if (existing.length) {
-        let ok = true;
-        for (const m of existing) {
-          if (breakReason && !(m.paused && m.pause_reason === breakReason)) {
-            ok = (await this.monitor.queuePause(q, m.interface, { paused: true, reason: breakReason }))[0] && ok;
-          } else if (!breakReason && m.paused) {
-            ok = (await this.monitor.queueUnpause(q, m.interface))[0] && ok;
-          }
-        }
-        if (ok) joined.push(q);
-        continue;
-      }
-      const [ok] = await this.monitor.queueAdd(q, this.interface(ext), {
-        membername: ext,
-        paused: !!breakReason,
-        reason: breakReason,
-      });
-      if (ok) joined.push(q);
-    }
+    for (const q of queues) if (await this.joinQueue(ext, q)) joined.push(q);
     if (!joined.length) return [false, 'Failed to add agent to any queue'];
     this.queueIn.set(ext, joined);
     await dbm.queueLoginOpen(ext, source);
     if (st) st.queues = [...joined];
     this.agentCache.delete(ext);
     return [true, `Logged in to ${joined.length} queue(s)`];
+  }
+
+  /**
+   * Make `ext` a member of `q`: existing members are reused, never duplicated. On a break it
+   * joins (or stays) paused with the break's reason. False when the PBX refused.
+   */
+  private async joinQueue(ext: string, q: string): Promise<boolean> {
+    const st = this.states.get(ext);
+    const breakReason = st && st.state === NOT_READY ? st.reason_code : null;
+    const existing = this.monitor.memberInterfacesFor(ext, q);
+    if (existing.length) {
+      let ok = true;
+      for (const m of existing) {
+        if (breakReason && !(m.paused && m.pause_reason === breakReason)) {
+          ok = (await this.monitor.queuePause(q, m.interface, { paused: true, reason: breakReason }))[0] && ok;
+        } else if (!breakReason && m.paused) {
+          ok = (await this.monitor.queueUnpause(q, m.interface))[0] && ok;
+        }
+      }
+      return ok;
+    }
+    const [ok] = await this.monitor.queueAdd(q, this.interface(ext), {
+      membername: ext,
+      paused: !!breakReason,
+      reason: breakReason,
+    });
+    return ok;
+  }
+
+  /** Forget the cached "is an agent" answers, so a group change shows at once. */
+  refreshAgents(exts: Iterable<string>): void {
+    for (const e of exts) this.agentCache.delete(String(e).trim());
+  }
+
+  /**
+   * A group's agents or queues changed: an agent logged in to queues follows it at once,
+   * joining the queues they gained and leaving the ones they lost (none left = logged out).
+   * An agent not logged in stays out; one on DND gets the new list restored when DND ends.
+   * Fixed (static) members are the queue's own config and are never touched.
+   */
+  async syncAssignedQueues(exts: Iterable<string>): Promise<void> {
+    for (const raw of new Set(exts)) {
+      const ext = String(raw).trim();
+      if (!ext) continue;
+      try {
+        await this.lock.run(() => this.syncAssignedUnlocked(ext));
+      } catch (e) {
+        log.warning('sync assigned queues %s: %s', ext, errText(e));
+      }
+    }
+  }
+
+  private async syncAssignedUnlocked(ext: string): Promise<void> {
+    const assigned = await dbm.getAgentLoginQueuesOrNull(ext);
+    if (assigned === null) return; // unread: leave the agent where they are
+    if (this.dndRestore.has(ext)) {
+      if (assigned.length) {
+        this.dndRestore.set(ext, [...assigned]);
+        await this.monitor.dbPut(DND_RESTORE_FAMILY, ext, assigned.join(','));
+      } else {
+        this.dndRestore.delete(ext);
+        await this.monitor.dbDel(DND_RESTORE_FAMILY, ext);
+      }
+      return;
+    }
+    const dynamic = this.monitor.memberInterfacesFor(ext).filter((m) => m.dynamic);
+    // Logged in = a session or a dynamic member; a fixed member alone is not a login.
+    if (!this.queueIn.has(ext) && !dynamic.length) return;
+    if (!assigned.length) {
+      await this.queueLogoutUnlocked(ext, 'group');
+      return;
+    }
+    const want = new Set(assigned);
+    for (const m of dynamic) {
+      if (!want.has(m.queue)) await this.monitor.queueRemove(m.queue, m.interface);
+    }
+    const now: string[] = [];
+    for (const q of assigned) if (await this.joinQueue(ext, q)) now.push(q);
+    if (!now.length) {
+      this.endQueueSession(ext);
+      return;
+    }
+    this.queueIn.set(ext, now);
+    const st = this.states.get(ext);
+    if (st) st.queues = [...now];
   }
 
   /** Leave every queue (live members, any form). Availability is unchanged. */

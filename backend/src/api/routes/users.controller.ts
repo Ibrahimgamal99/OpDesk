@@ -15,6 +15,7 @@ import { Auth, Delete, Get, Post, Put, principal } from '../routing';
 import { parseBody, pInt, v } from '../validation';
 import { refreshLiveScopes } from './groups.controller';
 import { generateSipSecret, pbxSetting } from './softphone.controller';
+import { reloadExtensionsQuietly } from '../../services/extensions-sync';
 
 export const log = getLogger('api.routes.users');
 
@@ -235,6 +236,8 @@ export class UsersController {
     }
     const problems = await applyToPbx({ nameExt: extension, name: body.name });
     await refreshLiveScopes();
+    // A new extension gets its card and presence now, not after a restart or a manual Sync.
+    if (extension) await reloadExtensionsQuietly();
     // `password` is masked by the redaction: the row says one was set, never what.
     setRedactedAuditDetail(req, {
       id: userId,
@@ -307,6 +310,7 @@ export class UsersController {
     if (body.is_active === false && user.is_active && keptExt) retire.push(keptExt);
     const problems = await applyToPbx({ nameExt: keptExt, name: body.name, retire });
     await refreshLiveScopes();
+    if (effectiveExt && String(effectiveExt).trim() !== String(user.extension ?? '').trim()) await reloadExtensionsQuietly();
     // Only the fields the request carried; a password is reported as set, never shown.
     const sent: Record<string, unknown> = {};
     for (const k of ['username', 'name', 'extension', 'role', 'is_active', 'monitor_mode', 'monitor_modes', 'group_ids', 'password'] as const) {
@@ -354,6 +358,8 @@ export class UsersController {
     const caller = principal(req);
     const pbx = await dbm.getExtensionsFromDb();
     if (pbx === null) throw new HttpError(503, 'Cannot reach the PBX database');
+    // The user form is where a just-made extension is first wanted: track it from here.
+    await reloadExtensionsQuietly();
     const held = new Set((await dbm.getAllUsers()).map((u) => String(u.extension ?? '')));
     const names = await dbm.getExtensionNamesFromDb();
     const bySupervisor = caller.role === 'supervisor';

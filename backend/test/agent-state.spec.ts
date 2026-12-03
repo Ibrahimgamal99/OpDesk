@@ -21,6 +21,7 @@ const mockSavedBreaks: Record<string, string> = {};
 
 jest.mock('../src/db/db-manager', () => ({
   getAgentLoginQueues: jest.fn(async (ext: string) => mockLoginQueues[ext] ?? []),
+  getAgentLoginQueuesOrNull: jest.fn(async (ext: string) => mockLoginQueues[ext] ?? []),
   pauseReasonForNotReady: jest.fn(async (code: string) => {
     const r = mockReasons[code];
     return r && r.is_active && !r.is_system ? r : null;
@@ -798,5 +799,35 @@ describe('a call on a break or in wrap-up', () => {
     await answer('102');
     await offline('102');
     expect(mgr.snapshot()['102']).toMatchObject({ state: 'logged_out', held_break: 'lunch' });
+  });
+});
+
+describe('group changes move logged-in agents', () => {
+  it('a logged-in agent joins the queue the group gained and leaves the one it lost', async () => {
+    const { monitor, mgr, actions, online } = setup();
+    mockLoginQueues['101'] = ['800'];
+    await online('101');
+    await mgr.queueLogin('101');
+    monitor.addQueueMember({ queue: '800', interface: mgr.interface('101'), membership: 'dynamic', status: '1', paused: false });
+    actions.length = 0;
+    mockLoginQueues['101'] = ['801'];
+    await mgr.syncAssignedQueues(['101']);
+    expect(actions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ Action: 'QueueRemove', Queue: '800' }),
+      expect.objectContaining({ Action: 'QueueAdd', Queue: '801' }),
+    ]));
+    expect(mgr.snapshot()['101']).toMatchObject({ queues: ['801'] });
+    delete mockLoginQueues['101'];
+  });
+
+  it('an agent not logged in stays out; a fixed member is never removed', async () => {
+    const { monitor, mgr, actions, online } = setup();
+    await online('102');
+    monitor.addQueueMember({ queue: '800', interface: 'PJSIP/102', membership: 'static', status: '1', paused: false });
+    mockLoginQueues['102'] = ['801'];
+    actions.length = 0;
+    await mgr.syncAssignedQueues(['102']);
+    expect(actions).toEqual([]);
+    delete mockLoginQueues['102'];
   });
 });

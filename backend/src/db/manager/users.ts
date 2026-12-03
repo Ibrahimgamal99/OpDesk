@@ -498,6 +498,27 @@ export async function getAgentLoginQueues(agentExt: unknown): Promise<string[]> 
   }
 }
 
+/**
+ * The agent's group queues, or null when the read failed. For callers that act on the answer
+ * (a group change moving a logged-in agent): [] must mean "no queues", never "the database
+ * did not answer".
+ */
+export async function getAgentLoginQueuesOrNull(agentExt: unknown): Promise<string[] | null> {
+  const ext = truthy(agentExt) ? pyStr(agentExt).trim() : '';
+  if (!ext) return [];
+  try {
+    return await withConnection(async (conn) => {
+      const groupIds = (await query('SELECT group_id FROM group_agents WHERE agent_ext = ?', [ext], conn)).map(
+        (r) => r.group_id as SqlValue,
+      );
+      return (await membersOfGroups(groupIds, conn))[1];
+    });
+  } catch (e) {
+    log.warning('⚠️  Database error get_agent_login_queues: %s', e);
+    return null;
+  }
+}
+
 export interface UserLiveScope {
   /** Agent extensions the user may watch live: their own first, then every group peer. */
   agent_extensions: string[];
