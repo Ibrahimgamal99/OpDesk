@@ -291,15 +291,15 @@ let countInternalPromise: Promise<boolean> | null = null;
 
 /**
  * Settings -> Analytics "Count internal calls". Off, the reports leave extension-to-extension
- * calls out, so the screens hide their Internal series and columns too. True while unknown.
+ * calls out, so the screens hide their Internal series and columns too. Off (the default) while unknown.
  */
 export function useCountInternal(): boolean {
-  const [on, setOn] = useState(true);
+  const [on, setOn] = useState(false);
   useEffect(() => {
     if (!countInternalPromise) {
       countInternalPromise = analyticsGet<{ count_internal_calls?: boolean }>('/api/analytics/display-settings')
-        .then((d) => d.count_internal_calls !== false)
-        .catch(() => { countInternalPromise = null; return true; });
+        .then((d) => d.count_internal_calls === true)
+        .catch(() => { countInternalPromise = null; return false; });
     }
     let live = true;
     countInternalPromise.then((v) => { if (live) setOn(v); });

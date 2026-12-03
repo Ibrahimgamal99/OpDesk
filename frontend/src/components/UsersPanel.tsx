@@ -106,9 +106,8 @@ export function UsersPanel(props: UsersPanelProps = {}) {
   const { pendingUserForm = null, onClearPendingUserForm, onOpenCreateGroup, tabs } = props;
   const currentUser = getUser();
   const isAdmin = currentUser?.role === 'admin';
-  // A supervisor only adds agents: the rest of the form is an admin's.
+  // A supervisor sees their team's agents, read-only: only an admin adds or changes users.
   const isSupervisor = currentUser?.role === 'supervisor';
-  const blankForm = useMemo(() => (isSupervisor ? { ...EMPTY_FORM, role: 'agent' as Role } : EMPTY_FORM), [isSupervisor]);
   const [users, setUsers] = useState<OpDeskUser[]>([]);
   const [groups, setGroups] = useState<GroupOption[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
@@ -122,7 +121,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
   const [search, setSearch] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [newGroupNameForCreate, setNewGroupNameForCreate] = useState('');
-  const [form, setForm] = useState(blankForm);
+  const [form, setForm] = useState(EMPTY_FORM);
 
   /**
    * Load the extension's PBX state into the form. An answer for an extension the form has
@@ -150,14 +149,8 @@ export function UsersPanel(props: UsersPanelProps = {}) {
     // A SIP password typed for the previous extension is not carried to another one.
     setForm(f => ({ ...f, extension: ext, sipPassword: '', webrtc: null, multiDevice: null, loaded: { webrtc: null, multiDevice: null } }));
     if (!ext) return;
-    if (isSupervisor) {
-      // No PBX details for a supervisor: the picker's own row fills the form.
-      const picked = agents.find(a => a.extension === ext);
-      setForm(f => ({ ...f, username: f.username || ext, name: f.name || (picked && picked.name !== ext ? picked.name : '') }));
-      return;
-    }
     await loadExtensionState(ext, !editingUser);
-  }, [agents, editingUser, isSupervisor, loadExtensionState]);
+  }, [editingUser, loadExtensionState]);
 
   // Restore user form when returning from Groups tab (create new group flow)
   useEffect(() => {
@@ -190,7 +183,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
       const [usersRes, groupsRes, agentsRes] = await Promise.all([
         fetchWithAuth('/api/settings/users'),
         isSupervisor ? null : fetchWithAuth('/api/settings/groups'),
-        fetchWithAuth(isSupervisor ? '/api/settings/extensions/available' : '/api/settings/agents'),
+        isSupervisor ? null : fetchWithAuth('/api/settings/agents'),
       ]);
       if (usersRes.ok) {
         const d = await usersRes.json();
@@ -200,9 +193,9 @@ export function UsersPanel(props: UsersPanelProps = {}) {
         const d = await groupsRes.json();
         setGroups((d.groups || []).map((g: { id: number; name: string }) => ({ id: g.id, name: g.name })));
       }
-      if (agentsRes.ok) {
+      if (agentsRes?.ok) {
         const d = await agentsRes.json();
-        setAgents(d.agents || d.extensions || []);
+        setAgents(d.agents || []);
       }
       if (!usersRes.ok && usersRes.status === 403) {
         setMessage({ type: 'error', text: t('users.adminRequired') });
@@ -222,9 +215,9 @@ export function UsersPanel(props: UsersPanelProps = {}) {
   const resetForm = useCallback(() => {
     setEditingUser(null);
     setShowPassword(false);
-    setForm(blankForm);
+    setForm(EMPTY_FORM);
     setFormOpen(false);
-  }, [blankForm]);
+  }, []);
 
   const openCreate = () => {
     resetForm();
@@ -268,10 +261,6 @@ export function UsersPanel(props: UsersPanelProps = {}) {
     const useSip = form.useSipPassword && !!form.extension && isAdmin;
     if (!editingUser && !form.password && !useSip) {
       setMessage({ type: 'error', text: t('users.passwordRequired') });
-      return;
-    }
-    if (isSupervisor && !form.extension) {
-      setMessage({ type: 'error', text: t('users.extensionRequired', 'Choose an extension for the new agent.') });
       return;
     }
     if (form.extension && form.sipPassword && !isValidSipSecret(form.sipPassword)) {
@@ -488,12 +477,12 @@ export function UsersPanel(props: UsersPanelProps = {}) {
       title={t('nav.teams', 'Teams')}
       tabs={tabs}
       count={users.length}
-      actions={
+      actions={isAdmin ? (
         <button type="button" className="btn btn-primary" onClick={openCreate}>
           <Plus size={14} />
           {t('users.addUser')}
         </button>
-      }
+      ) : undefined}
       toolbar={
         // Only when there is a list to narrow. A search box above an empty list
         // is a control that cannot do anything.
@@ -696,17 +685,16 @@ export function UsersPanel(props: UsersPanelProps = {}) {
                   placeholder={t('fields.fullName')}
                 />
               </FormField>
-              <FormField label={isSupervisor ? t('fields.extension') : t('users.extension')} required={isSupervisor}>
+              <FormField label={t('users.extension')}>
                 <Dropdown
                   size="md"
                   value={form.extension ?? ''}
                   onChange={handleExtensionSelect}
                   icon={Phone}
                   ariaLabel={t('users.extension')}
-                  placeholder={isSupervisor ? t('users.extensionRequired', 'Choose an extension for the new agent.') : undefined}
                   searchPlaceholder={t('users.searchExtension', 'Search extension…')}
                   options={[
-                    ...(isSupervisor ? [] : [{ value: '', label: t('common.none', 'None') }]),
+                    { value: '', label: t('common.none', 'None') },
                     ...agents.map(a => ({
                       value: a.extension,
                       label: `${a.extension}${a.name !== a.extension ? ' — ' + a.name : ''}`,
@@ -781,11 +769,6 @@ export function UsersPanel(props: UsersPanelProps = {}) {
                 />
               </FormRow>
             )}
-            {isSupervisor ? (
-              <p className="u-fg-muted u-text-sm">
-                {t('users.joinsYourGroups', 'The new agent joins your groups automatically.')}
-              </p>
-            ) : (
             <FormRow>
               <FormField
                 label={t('fields.role')}
@@ -821,7 +804,6 @@ export function UsersPanel(props: UsersPanelProps = {}) {
                 </FormField>
               )}
             </FormRow>
-            )}
           </FormSection>
 
           {form.role !== 'agent' && (

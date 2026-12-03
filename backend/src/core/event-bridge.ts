@@ -16,7 +16,7 @@
 
 import type { WebSocket } from 'ws';
 import * as dbm from '../db/db-manager';
-import { DIALPLAN_CTX, formatDuration, type AMIExtensionsMonitor, type CallInfo } from '../services/ami';
+import { DIALPLAN_CTX, extFromInterface, formatDuration, type AMIExtensionsMonitor, type CallInfo } from '../services/ami';
 import { getSlaDefaultSecs, getSlaThresholds, slaThresholdFor, type SlaThresholds } from '../services/analytics';
 import { getLogger } from './logger';
 import { nowIso, truthy } from './py';
@@ -289,6 +289,9 @@ export class AMIEventBridge {
       activeCalls[ext] = this.formatCallInfo(ext, info);
     }
 
+    // A queue's members, for a scoped viewer, are only the agents of their own team: another
+    // group's agent who also serves the queue is not theirs to see.
+    const memberVisible = (iface: string) => extSet === null || extSet.has(extFromInterface(iface));
     const queues: Record<string, { extension: string; name: string; members: unknown; calls_waiting: number; sla_secs: number }> = {};
     for (const [queueExt, queueInfo] of monitor.queues) {
       if ((queueExt || '').trim().toLowerCase() === DEFAULT_QUEUE_HIDDEN) continue;
@@ -296,7 +299,7 @@ export class AMIEventBridge {
       queues[queueExt] = {
         extension: queueExt,
         name: this.queueNames[queueExt] || queueExt,
-        members: queueInfo.members || {},
+        members: Object.fromEntries(Object.entries(queueInfo.members || {}).filter(([iface]) => memberVisible(iface))),
         calls_waiting: queueInfo.calls_waiting || 0,
         sla_secs: slaThresholdFor(queueExt, this.slaThresholds, this.slaDefaultSecs),
       };
@@ -307,6 +310,7 @@ export class AMIEventBridge {
       const q = m.queue || '';
       if (q.trim().toLowerCase() === DEFAULT_QUEUE_HIDDEN) continue;
       if (queueSet !== null && !queueSet.has(q)) continue;
+      if (!memberVisible(m.interface || '')) continue;
       queueMembers[memberKey] = {
         queue: q,
         interface: m.interface || '',

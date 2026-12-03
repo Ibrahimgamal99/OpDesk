@@ -74,7 +74,9 @@ const cdrCalls = () => mocked(pool.query).mock.calls.filter((c) => c[2] === 'cdr
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mocked(dbm.getSetting).mockImplementation(async (_k: string, d: unknown) => d);
+  // Count internal calls is off by default; most cases here count them, so they turn it on.
+  // The cases about the setting itself override this.
+  mocked(dbm.getSetting).mockImplementation(async (k: string, d: unknown) => (k === 'COUNT_INTERNAL_CALLS' ? '1' : d));
   A.clearAgentCallsCache();
 });
 
@@ -473,6 +475,22 @@ describe('volume series', () => {
     const { hourly } = await A.computeVolumeSeries('2026-10-01', '2026-10-07');
     expect(hourly.reduce((n, h) => n + h.internal, 0)).toBe(0);
     expect(hourly.reduce((n, h) => n + h.inbound, 0)).toBe(1);
+    get.mockImplementation(base);
+  });
+
+  test('Count internal calls is off unless an admin turned it on', async () => {
+    settings();
+    const get = dbm.getSetting as jest.Mock;
+    const base = get.getMockImplementation()!;
+    // Never saved: the getter falls back to its default.
+    get.mockImplementation(async (k: string, d: unknown) => (k === 'COUNT_INTERNAL_CALLS' ? d : base(k, d)));
+    expect(await A.countInternalCalls()).toBe(false);
+    mocked(callLog).mockResolvedValue([call({}), call({ call_type: 'INTERNAL', app: 'direct' })]);
+    const { hourly } = await A.computeVolumeSeries('2026-10-01', '2026-10-07');
+    expect(hourly.reduce((n, h) => n + h.internal, 0)).toBe(0);
+    expect(hourly.reduce((n, h) => n + h.inbound, 0)).toBe(1);
+    get.mockImplementation(async (k: string, d: unknown) => (k === 'COUNT_INTERNAL_CALLS' ? '1' : base(k, d)));
+    expect(await A.countInternalCalls()).toBe(true);
     get.mockImplementation(base);
   });
 

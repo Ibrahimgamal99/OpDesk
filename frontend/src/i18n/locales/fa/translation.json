@@ -642,8 +642,6 @@
     "userDeleted": "کاربر حذف شد",
     "usernameRequired": "نام کاربری الزامی است",
     "passwordRequired": "برای کاربر جدید، رمز عبور الزامی است",
-    "extensionRequired": "برای کارشناس جدید یک داخلی انتخاب کنید.",
-    "joinsYourGroups": "کارشناس جدید به‌طور خودکار به گروه‌های شما اضافه می‌شود.",
     "webrtcLabel": "تلفن نرم‌افزاری WebRTC",
     "webrtcHint": "اجازه دهید این داخلی از مرورگر و برنامهٔ موبایل ثبت شود.",
     "webrtcSaveFailed": "کاربر ذخیره شد، اما به‌روزرسانی WebRTC ناموفق بود.",
@@ -2045,6 +2043,7 @@
       "ringing": "در حال زنگ خوردن",
       "waiting": "تماس‌های در انتظار",
       "peopleReached": "{{reached}} مورد از {{people}} شماره پاسخ داده شده",
+      "totalSplit": "{{in}} ورودی · {{out}} خروجی",
       "totalSplitInternal": "{{in}} ورودی · {{out}} خروجی · {{internal}} داخلی"
     },
     "now": "اکنون",

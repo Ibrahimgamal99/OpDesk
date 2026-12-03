@@ -244,3 +244,32 @@ describe('report workbook', () => {
     expect(W.sheetName('A/B: very long name that goes past thirty-one', new Set()).length).toBeLessThanOrEqual(31);
   });
 });
+
+describe('reports: a supervisor never sees another team\'s queues or people', () => {
+  const pool = jest.requireMock('../src/db/pool') as { query: jest.Mock };
+
+  it('queue membership names only the queues in scope; the person stays an agent', async () => {
+    pool.query.mockImplementation(async (sql: string) =>
+      (sql.includes('group_agents') ? [{ agent_ext: '201', queue_extension: '800' }, { agent_ext: '201', queue_extension: '900' }, { agent_ext: '202', queue_extension: '900' }] : []));
+    const all = await R.queueMembership('2026-12-01', '2026-12-01');
+    expect([...(all.get('201') ?? [])].sort()).toEqual(['800', '900']);
+    const scoped = await R.queueMembership('2026-12-01', '2026-12-01', ['800']);
+    expect([...(scoped.get('201') ?? [])]).toEqual(['800']);
+    expect(scoped.has('202')).toBe(true);
+    expect([...(scoped.get('202') ?? [])]).toEqual([]);
+    pool.query.mockImplementation(async () => []);
+  });
+
+  it('a transfer to someone outside the team keeps its number, not the name', async () => {
+    pool.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM cel')) return [{ eventtype: 'BLINDTRANSFER', eventtime: at('2026-12-01T10:00:00'), channame: 'PJSIP/201-0001', extra: JSON.stringify({ extension: '203' }), exten: '203', cid_num: '201' }];
+      if (sql.includes('FROM agents')) return [{ extension: '201', name: 'Mona' }, { extension: '203', name: 'Omar' }];
+      return [];
+    });
+    const { transfers } = await R.computeTransfers('2026-12-01', '2026-12-01', ['201']);
+    expect(transfers).toEqual([expect.objectContaining({ from: '201', from_name: 'Mona', to: '203', to_name: null })]);
+    const admin = await R.computeTransfers('2026-12-01', '2026-12-01', null);
+    expect(admin.transfers[0]).toMatchObject({ to_name: 'Omar' });
+    pool.query.mockImplementation(async () => []);
+  });
+});

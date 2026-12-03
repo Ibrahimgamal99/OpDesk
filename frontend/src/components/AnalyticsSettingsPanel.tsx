@@ -42,7 +42,7 @@ export function AnalyticsSettingsPanel({ card, onSaved }: AnalyticsSettingsPanel
     fcr_window_days: 7,
     short_abandon_secs: 5,
     callback_window_hours: 24,
-    count_internal_calls: true,
+    count_internal_calls: false,
   });
   // The overrides as loaded, so a save can tell the server which ones were removed.
   const [savedThresholds, setSavedThresholds] = useState<Record<string, number>>({});
@@ -100,7 +100,7 @@ export function AnalyticsSettingsPanel({ card, onSaved }: AnalyticsSettingsPanel
           fcr_window_days: settings.fcr_window_days,
           short_abandon_secs: settings.short_abandon_secs,
           callback_window_hours: settings.callback_window_hours,
-          count_internal_calls: settings.count_internal_calls !== false,
+          count_internal_calls: settings.count_internal_calls === true,
         }),
       });
       if (!resp.ok) {
@@ -249,7 +249,7 @@ export function AnalyticsSettingsPanel({ card, onSaved }: AnalyticsSettingsPanel
       <FormSection title={t('analytics.settings.countingTitle', 'What the reports count')}>
         <FormRow single>
           <Toggle
-            checked={settings.count_internal_calls !== false}
+            checked={settings.count_internal_calls === true}
             onChange={v => setSettings(s => ({ ...s, count_internal_calls: v }))}
             label={t('analytics.settings.countInternal', 'Count internal calls')}
             description={t('analytics.settings.countInternalHint', 'Calls between extensions. Off: they leave every report and chart, and the Internal figures are hidden. Call History still lists them.')}

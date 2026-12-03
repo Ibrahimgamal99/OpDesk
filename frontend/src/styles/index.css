@@ -798,6 +798,11 @@ html[lang='ar'] body * {
 
 /* Main content */
 .main-content {
+  /* The containing block of every absolutely placed descendant (.ui-visually-hidden
+     labels in table rows, icons): without it they hang off <body>, and rows further
+     down the list stretch the document, so scrolling a long page also scrolled the
+     whole app, header included. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

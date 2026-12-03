@@ -171,7 +171,8 @@ export function scopeCanControlExtension(scope: LiveScope | null | undefined, ex
 /**
  * Queue membership actions (add/remove/pause/unpause) on member `iface` of `queue`.
  * Agents may only act on their OWN member (any interface form) of a queue they can see;
- * supervisors on any member of a queue in scope; admins anywhere.
+ * supervisors on a member of their own team in a queue in scope (an agent of another group who
+ * also serves the queue is not theirs to pause or remove); admins anywhere.
  */
 export function scopeCanControlQueueMember(scope: LiveScope | null | undefined, queue: unknown, iface: unknown): boolean {
   if (scope && scope.role === 'agent') {
@@ -179,7 +180,8 @@ export function scopeCanControlQueueMember(scope: LiveScope | null | undefined, 
     if (!own || extFromInterface(pyStr(iface)) !== own) return false;
     return scopeCanAccessQueue(scope, queue);
   }
-  return scopeCanAccessQueue(scope, queue);
+  // Unrestricted scopes pass the extension check whatever the interface.
+  return scopeCanAccessQueue(scope, queue) && scopeCanAccessExtension(scope, extFromInterface(pyStr(iface)));
 }
 
 /**

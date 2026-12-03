@@ -717,8 +717,16 @@ export async function pushScopeRefresh(): Promise<void> {
   try {
     changed = await runtime.manager.refreshScopes(async (userId) => {
       const p = await principalFromUserId(userId);
-      // A deleted or deactivated user keeps the socket's old scope until it reconnects (and fails).
-      return p ? scopeFromPrincipal(p) : null;
+      if (p) return scopeFromPrincipal(p);
+      // Read the row again: only a user found deleted or deactivated loses the socket. A
+      // database error must not sign everyone out, so it keeps the old scope.
+      let row: Row | null;
+      try {
+        row = await queryOne('SELECT is_active FROM users WHERE id = ?', [userId]);
+      } catch {
+        return null;
+      }
+      return !row || !row.is_active ? { revoked: true } : null;
     });
   } catch (e) {
     log.warning('Could not refresh live scopes: %s', e);

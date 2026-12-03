@@ -6,7 +6,7 @@ import type { AppState, ExecutiveKPIResponse, CallLogRecord, VolumeTrendPoint } 
 import { fetchWithAuth, getUser } from '../auth';
 import { fmtTimer, parseClock } from '../lib/format';
 import { Alert, Badge, EmptyState, Loading, Page, SegmentedBar, Tooltip } from './ui';
-import { todayStr } from './analyticsUtils';
+import { todayStr, useCountInternal } from './analyticsUtils';
 import { memberBucket } from './queueMemberState';
 import { splitByDirection } from './liveRoute';
 import { DirectionCards, SummaryStats, figuresFromCalls, figuresFromOverview, type PeriodFigures } from './DirectionCards';
@@ -56,6 +56,9 @@ function HeroStat({
 export function DashboardPanel({ state, connected, lastUpdate }: DashboardPanelProps) {
   const { t } = useTranslation();
   const isAgent = getUser()?.role === 'agent';
+  // Settings -> Analytics "Count internal calls" (off by default): off, extension-to-extension
+  // calls are left out of the live figures and today's, as they are of every report.
+  const countInternal = useCountInternal();
 
   // ── Live figures derived from the WebSocket state ──
   const live = useMemo(() => {
@@ -63,10 +66,12 @@ export function DashboardPanel({ state, connected, lastUpdate }: DashboardPanelP
     const ringing = exts.filter((e) => e.status === 'ringing').length;
     const entries = Object.values(state?.queue_entries ?? {});
     const longestWait = entries.reduce((max, e) => Math.max(max, parseClock(e.wait_time)), 0);
+    const direction = splitByDirection(Object.values(state?.active_calls ?? {}));
+    const allActive = state?.stats.active_calls_count ?? 0;
     const base = {
-      activeCalls: state?.stats.active_calls_count ?? 0,
+      activeCalls: countInternal ? allActive : Math.max(0, allActive - direction.internal),
       waiting: state?.stats.total_waiting ?? 0,
-      direction: splitByDirection(Object.values(state?.active_calls ?? {})),
+      direction,
       ringing, longestWait,
     };
 
@@ -104,7 +109,7 @@ export function DashboardPanel({ state, connected, lastUpdate }: DashboardPanelP
       total,
       fromPresence: false,
     };
-  }, [state]);
+  }, [state, countInternal]);
 
   // ── Per-queue live board ──
   const queueRows = useMemo(() => {
@@ -139,7 +144,14 @@ export function DashboardPanel({ state, connected, lastUpdate }: DashboardPanelP
   }, [state]);
 
   // ── Today so far (analytics API for admin/supervisor, own call log for agents) ──
-  const [today, setToday] = useState<PeriodFigures | null>(null);
+  const [todayFigures, setToday] = useState<PeriodFigures | null>(null);
+  // An agent's figures come from their own call list, counted here: kept, so a change of the
+  // internal-calls setting recounts without a refetch.
+  const [todayCalls, setTodayCalls] = useState<CallLogRecord[] | null>(null);
+  const today = useMemo(
+    () => (todayCalls ? figuresFromCalls(todayCalls, countInternal) : todayFigures),
+    [todayCalls, todayFigures, countInternal],
+  );
   const [todayUnavailable, setTodayUnavailable] = useState(false);
   const [trend, setTrend] = useState<VolumeTrendPoint[]>([]);
 
@@ -159,11 +171,11 @@ export function DashboardPanel({ state, connected, lastUpdate }: DashboardPanelP
           if (!r.ok) throw new Error(String(r.status));
           const { calls } = (await r.json()) as { calls: CallLogRecord[] };
           if (cancelled) return;
-          setToday(figuresFromCalls(calls));
+          setTodayCalls(calls);
         }
         setTodayUnavailable(false);
       } catch {
-        if (!cancelled) { setToday(null); setTodayUnavailable(true); }
+        if (!cancelled) { setToday(null); setTodayCalls(null); setTodayUnavailable(true); }
       }
     };
     load();
@@ -240,7 +252,7 @@ export function DashboardPanel({ state, connected, lastUpdate }: DashboardPanelP
                   </span>
                 </div>
                 <div className="u-text-sm u-fg-muted">
-                  {t('dashboard.kpi.totalSplitInternal', {
+                  {t(countInternal ? 'dashboard.kpi.totalSplitInternal' : 'dashboard.kpi.totalSplit', {
                     in: live.direction.inbound, out: live.direction.outbound, internal: live.direction.internal,
                   })}
                 </div>
