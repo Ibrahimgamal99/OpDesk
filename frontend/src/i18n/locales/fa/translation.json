@@ -1,7 +1,7 @@
 {
   "app": {
-    "title": "ContactCenter",
-    "subtitle": "داشبورد لحظه‌ای مرکز تماس · VOIPIRAN.io"
+    "title": "OpDesk",
+    "subtitle": "مانیتور لحظه‌ای Asterisk PBX"
   },
   "language": {
     "select": "زبان",
@@ -74,7 +74,7 @@
     "waiting": "در انتظار"
   },
   "login": {
-    "title": "ContactCenter",
+    "title": "OpDesk",
     "subtitle": "داشبورد لحظه‌ای مرکز تماس",
     "extensionLabel": "داخلی یا نام کاربری",
     "extensionPlaceholder": "مثلاً 1001 یا admin",
