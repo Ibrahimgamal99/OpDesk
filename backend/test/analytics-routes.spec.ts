@@ -18,6 +18,8 @@ jest.mock('../src/services/analytics', () => {
     getSlaThresholds: jest.fn(async () => ({ '800': 20 })),
     getSlaDefaultSecs: jest.fn(async () => 20),
     getFcrSettings: jest.fn(async () => ({ window_days: 7, short_abandon_secs: 5, callback_window_hours: 24 })),
+    countInternalCalls: jest.fn(async () => true),
+    COUNT_INTERNAL_SETTING: 'COUNT_INTERNAL_CALLS',
     saveSlaThresholds: jest.fn(async () => true),
     saveFcrSettings: jest.fn(async () => true),
     computeExecutiveKpis: jest.fn(),
@@ -386,7 +388,15 @@ describe('settings', () => {
   test('read', async () => {
     expect(await ctl.getAnalyticsSettings(req(ADMIN))).toEqual({
       sla_thresholds: { '800': 20 }, sla_default_secs: 20, fcr_window_days: 7, short_abandon_secs: 5, callback_window_hours: 24,
+      count_internal_calls: true,
     });
+  });
+
+  test('save: count_internal_calls is a boolean setting', async () => {
+    (dbm.setSetting as jest.Mock).mockResolvedValue(true);
+    expect(await ctl.saveAnalyticsSettings(req(ADMIN, {}, { body: { count_internal_calls: false } }))).toEqual({ ok: true });
+    expect(dbm.setSetting).toHaveBeenCalledWith('COUNT_INTERNAL_CALLS', '0');
+    await expect(ctl.saveAnalyticsSettings(req(ADMIN, {}, { body: { count_internal_calls: 'no' } }))).rejects.toMatchObject({ status: 400 });
   });
 
   test('save: thresholds, default and the FCR row (missing fields keep their value)', async () => {

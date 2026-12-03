@@ -8,7 +8,7 @@ import { BarChart3, ChevronUp, ChevronDown, Users } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import type { AgentKPIRow } from '../types';
 import {
-  fmtSecs, fmtPct, slaProgressClass, buildDateParams, analyticsGet, useAnalyticsFetch, kpiTip, pctOf, rangeLabel,
+  fmtSecs, fmtPct, slaProgressClass, buildDateParams, analyticsGet, useAnalyticsFetch, useCountInternal, kpiTip, pctOf, rangeLabel,
 } from './analyticsUtils';
 import { Alert, Badge, Card, Dropdown, EmptyState, Tooltip } from './ui';
 import { AnalyticsExportButton } from './AnalyticsExport';
@@ -82,6 +82,7 @@ interface Props { dateRange: DateRange }
  */
 export function AnalyticsAgents({ dateRange }: Props) {
   const { t } = useTranslation();
+  const countInternal = useCountInternal();
   const [sortKey, setSortKey] = useState<SortKey>('rank');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [compareBy, setCompareBy] = useState<CompareKey>('answered');
@@ -131,8 +132,8 @@ export function AnalyticsAgents({ dateRange }: Props) {
       tip: { text: 'Calls that came in to this agent.' } },
     { key: 'outbound_calls',       label: t('direction.outbound', 'Outbound'), tipKey: 'analytics.tip.agents.outbound',
       tip: { text: 'Calls this agent placed.' } },
-    { key: 'internal_calls',       label: t('direction.internal', 'Internal'), tipKey: 'analytics.tip.agents.internal',
-      tip: { text: 'Calls between extensions. Shown for the time they take, but not customer work: they are not in the total and do not count towards the rank.' } },
+    ...(countInternal ? [{ key: 'internal_calls' as SortKey, label: t('direction.internal', 'Internal'), tipKey: 'analytics.tip.agents.internal',
+      tip: { text: 'Calls between extensions. Shown for the time they take, but not customer work: they are not in the total and do not count towards the rank.' } }] : []),
     { key: 'missed_calls',         label: t('analytics.agents.missed', 'Missed'), tipKey: 'analytics.tip.agents.missed',
       tip: { text: 'Inbound calls that rang this agent and were not answered. A ring while they were already on another call, or one shorter than the Short-abandon setting, is still listed here but left out of the answer rate.' } },
     { key: 'aht_secs',             label: t('metrics.aht'),      tipKey: 'metrics.tip.aht' },
@@ -246,7 +247,7 @@ export function AnalyticsAgents({ dateRange }: Props) {
                     <td className="num">{a.answered_calls.toLocaleString()}</td>
                     <td className="num u-fg-accent">{(a.inbound_calls ?? 0).toLocaleString()}</td>
                     <td className="num u-fg-warning">{(a.outbound_calls ?? 0).toLocaleString()}</td>
-                    <td className="num muted">{(a.internal_calls ?? 0).toLocaleString()}</td>
+                    {countInternal && <td className="num muted">{(a.internal_calls ?? 0).toLocaleString()}</td>}
                     <td className="num">
                       {(a.missed_calls ?? 0).toLocaleString()}
                       {((a.missed_while_busy ?? 0) > 0 || (a.missed_short ?? 0) > 0) && (

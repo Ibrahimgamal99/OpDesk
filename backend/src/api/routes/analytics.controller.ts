@@ -640,7 +640,15 @@ export class AnalyticsController {
       fcr_window_days: get(fcr, 'window_days', defaults.window_days),
       short_abandon_secs: get(fcr, 'short_abandon_secs', defaults.short_abandon_secs),
       callback_window_hours: get(fcr, 'callback_window_hours', defaults.callback_window_hours),
+      count_internal_calls: await analyticsModule.countInternalCalls(),
     }));
+  }
+
+  /** What every analytics screen needs to know about how figures are counted (any signed-in user). */
+  @Get('/api/analytics/display-settings')
+  @Auth('user')
+  async getDisplaySettings() {
+    return { count_internal_calls: await analyticsModule.countInternalCalls() };
   }
 
   /**
@@ -675,6 +683,11 @@ export class AnalyticsController {
     const fcrIn = fcrFields.some((f) => f in body);
     const fcrVals = Object.fromEntries(fcrFields.filter((f) => f in body).map((f) => [f, settingInt(f, body[f], R[f])]));
 
+    let countInternal: boolean | null = null;
+    if ('count_internal_calls' in body) {
+      if (typeof body.count_internal_calls !== 'boolean') throw new HttpError(400, 'count_internal_calls must be true or false');
+      countInternal = body.count_internal_calls;
+    }
     return guarded('analytics settings save', async () => {
       const failed = (what: string) => {
         log.error('analytics settings save: %s was not saved', what);
@@ -694,6 +707,10 @@ export class AnalyticsController {
           fcrVals.callback_window_hours ?? cur.callback_window_hours,
         );
         if (!ok) throw failed('fcr settings');
+      }
+      if (countInternal !== null
+        && !(await dbm.setSetting(analyticsModule.COUNT_INTERNAL_SETTING, countInternal ? '1' : '0'))) {
+        throw failed('count_internal_calls');
       }
       return { ok: true };
     });

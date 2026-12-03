@@ -9,7 +9,7 @@ import {
 import type { DateRange } from './analyticsUtils';
 import type { DidVolume, ExecutiveKPIResponse, HourVolume, VolumeTrendPoint } from '../types';
 import {
-  fmtSecs, fmtPct, buildDateParams, analyticsGet, useAnalyticsFetch, kpiTip, metricTips, rangeLabel,
+  fmtSecs, fmtPct, buildDateParams, analyticsGet, useAnalyticsFetch, useCountInternal, kpiTip, metricTips, rangeLabel,
   slaVerdict, abandonVerdict, fcrVerdict, perPersonRateVerdict,
 } from './analyticsUtils';
 import { Alert, Card, Tooltip } from './ui';
@@ -37,6 +37,7 @@ interface Props { dateRange: DateRange }
  */
 export function AnalyticsOverview({ dateRange }: Props) {
   const { t } = useTranslation();
+  const countInternal = useCountInternal();
   const { data, loading, error } = useAnalyticsFetch(
     async () => {
       const params = buildDateParams(dateRange.from, dateRange.to);
@@ -258,14 +259,14 @@ export function AnalyticsOverview({ dateRange }: Props) {
                   <ChartTooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--bg-tertiary)' }} />
                   <Legend wrapperStyle={{ fontSize: 'var(--text-xs)', paddingTop: 8 }} iconType="circle" iconSize={8} />
                   <Bar dataKey="inbound" name={inbound} stackId="d" fill="var(--chart-inbound)" {...seg} />
-                  <Bar dataKey="outbound" name={outbound} stackId="d" fill="var(--chart-outbound)" {...seg} />
-                  <Bar dataKey="internal" name={internal} stackId="d" fill="var(--text-muted)" radius={top} {...seg} />
+                  <Bar dataKey="outbound" name={outbound} stackId="d" fill="var(--chart-outbound)" radius={countInternal ? undefined : top} {...seg} />
+                  {countInternal && <Bar dataKey="internal" name={internal} stackId="d" fill="var(--text-muted)" radius={top} {...seg} />}
                 </BarChart>
               </ResponsiveContainer>
             </div>}
               rows={byDay}
               rowKey={(r) => String(r.date)}
-              columns={seriesColumns<(typeof byDay)[number]>({ key: 'date', header: t('fields.date', 'Date') }, [{ key: 'inbound', header: inbound, value: (r) => r.inbound }, { key: 'outbound', header: outbound, value: (r) => r.outbound }, { key: 'internal', header: internal, value: (r) => r.internal }])}
+              columns={seriesColumns<(typeof byDay)[number]>({ key: 'date', header: t('fields.date', 'Date') }, [{ key: 'inbound', header: inbound, value: (r) => r.inbound }, { key: 'outbound', header: outbound, value: (r) => r.outbound }, ...(countInternal ? [{ key: 'internal', header: internal, value: (r: (typeof byDay)[number]) => r.internal }] : [])])}
             />
           </Card>
           <Card icon={PhoneIncoming}
@@ -350,14 +351,14 @@ export function AnalyticsOverview({ dateRange }: Props) {
                 <ChartTooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--bg-tertiary)' }} />
                 <Legend wrapperStyle={{ fontSize: 'var(--text-xs)', paddingTop: 8 }} iconType="circle" iconSize={8} />
                 <Bar dataKey="inbound" name={inbound} stackId="h" fill="var(--chart-inbound)" {...seg} />
-                <Bar dataKey="outbound" name={outbound} stackId="h" fill="var(--chart-outbound)" {...seg} />
-                <Bar dataKey="internal" name={internal} stackId="h" fill="var(--text-muted)" radius={top} {...seg} />
+                <Bar dataKey="outbound" name={outbound} stackId="h" fill="var(--chart-outbound)" radius={countInternal ? undefined : top} {...seg} />
+                {countInternal && <Bar dataKey="internal" name={internal} stackId="h" fill="var(--text-muted)" radius={top} {...seg} />}
               </BarChart>
             </ResponsiveContainer>
           </div>}
               rows={byHour}
               rowKey={(r) => String(r.label)}
-              columns={seriesColumns<(typeof byHour)[number]>({ key: 'label', header: t('fields.hour', 'Hour') }, [{ key: 'inbound', header: inbound, value: (r) => r.inbound }, { key: 'outbound', header: outbound, value: (r) => r.outbound }, { key: 'internal', header: internal, value: (r) => r.internal }])}
+              columns={seriesColumns<(typeof byHour)[number]>({ key: 'label', header: t('fields.hour', 'Hour') }, [{ key: 'inbound', header: inbound, value: (r) => r.inbound }, { key: 'outbound', header: outbound, value: (r) => r.outbound }, ...(countInternal ? [{ key: 'internal', header: internal, value: (r: (typeof byHour)[number]) => r.internal }] : [])])}
             />
         </Card>
       )}

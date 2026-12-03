@@ -1268,7 +1268,10 @@
       "saved": "Saved!",
       "saveFailed": "Failed to save",
       "unitDays": "days",
-      "unitSeconds": "seconds"
+      "unitSeconds": "seconds",
+      "countingTitle": "What the reports count",
+      "countInternal": "Count internal calls",
+      "countInternalHint": "Calls between extensions. Off: they leave every report and chart, and the Internal figures are hidden. Call History still lists them."
     },
     "directions": {},
     "overview": {

@@ -1083,7 +1083,18 @@ export async function periodCallLogRows(
     outcomes,
   });
   if (!rows.length) await query('SELECT 1 FROM cdr LIMIT 1', [], 'cdr');
-  return queueScopeFilter(rows, allowedQueues);
+  // Internal calls (extension to extension) leave every report in one place when the admin
+  // turned "Count internal calls" off.
+  const kept = (await countInternalCalls()) ? rows : rows.filter((r) => r.call_type === 'IN' || r.call_type === 'OUT');
+  return queueScopeFilter(kept, allowedQueues);
+}
+
+/** Settings -> Analytics "Count internal calls": '0' leaves extension-to-extension calls out of
+ *  the reports. On unless set to '0', so reports read as before until an admin turns it off. */
+export const COUNT_INTERNAL_SETTING = 'COUNT_INTERNAL_CALLS';
+
+export async function countInternalCalls(): Promise<boolean> {
+  return String((await dbm.getSetting(COUNT_INTERNAL_SETTING, '1')) ?? '1').trim() !== '0';
 }
 
 /**

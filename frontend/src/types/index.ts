@@ -606,6 +606,8 @@ export interface AnalyticsSettings {
   fcr_window_days: number;
   short_abandon_secs: number;
   callback_window_hours: number;
+  /** Off: extension-to-extension calls leave every report (on unless an admin turned it off). */
+  count_internal_calls?: boolean;
 }
 
 

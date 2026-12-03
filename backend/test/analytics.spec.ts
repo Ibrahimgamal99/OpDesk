@@ -404,6 +404,18 @@ describe('agent performance', () => {
 });
 
 describe('volume series', () => {
+  test('with Count internal calls off, internal calls leave the figures', async () => {
+    settings();
+    const get = dbm.getSetting as jest.Mock;
+    const base = get.getMockImplementation()!;
+    get.mockImplementation(async (k: string, d: unknown) => (k === 'COUNT_INTERNAL_CALLS' ? '0' : base(k, d)));
+    mocked(callLog).mockResolvedValue([call({}), call({ call_type: 'INTERNAL', app: 'direct' })]);
+    const { hourly } = await A.computeVolumeSeries('2026-10-01', '2026-10-07');
+    expect(hourly.reduce((n, h) => n + h.internal, 0)).toBe(0);
+    expect(hourly.reduce((n, h) => n + h.inbound, 0)).toBe(1);
+    get.mockImplementation(base);
+  });
+
   test('inbound calls per DID, most first, named by their inbound route', async () => {
     settings();
     mocked(callLog).mockResolvedValue([
