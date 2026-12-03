@@ -1,5 +1,8 @@
 import { ChartOrTable, seriesColumns } from './ChartOrTable';
+import { Fragment } from 'react';
+import type React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLayout } from '../lib/analyticsLayout';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, Legend, ResponsiveContainer,
 } from 'recharts';
@@ -43,6 +46,7 @@ interface Props {
 export function AnalyticsOverview({ dateRange, onExplore }: Props) {
   const { t } = useTranslation();
   const countInternal = useCountInternal();
+  const layout = useLayout('overview');
   const { data, loading, error } = useAnalyticsFetch(
     async () => {
       const params = buildDateParams(dateRange.from, dateRange.to);
@@ -228,25 +232,30 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
     </span>
   );
 
-  return (
-    <div className="u-col u-gap-4">
-      <div className="an-export-row">
-        <AnalyticsExportButton report="overview" dateRange={dateRange}
-          title={t('analytics.export.overviewTitle', 'The period’s figures as a CSV file')} />
-        <AnalyticsExportButton report="trend" dateRange={dateRange}
-          label={t('analytics.export.trendCsv', 'Daily CSV')}
-          title={t('analytics.export.trendTitle', 'Calls per day as a CSV file')} />
-      </div>
+  // The sections in the order this person's layout gives; a hidden one is skipped.
+  const sections: Record<string, React.ReactNode> = {
+    summary: (
+      <>
       <SummaryStats figures={figures} previous={previous} onExplore={onExplore} />
+      </>
+    ),
+    directions: (
+      <>
       <DirectionCards figures={figures} previous={previous} periodLabel={period} onExplore={onExplore} />
-
+      </>
+    ),
+    queueService: (
+      <>
       <Card icon={Headset}
             title={chartTitle(t('analytics.overview.queueService', 'Queue service'),
               kpiTip(t, 'analytics.tip.overview.queueService', t('analytics.overview.queueService', 'Queue service'), undefined,
                 { text: 'How the queues treated the people who waited in them: how fast they were answered, how many gave up, and whether they had to call again.' }))}>
         <StatRow>{[...queueService, ...recovery].map((c) => <StatCard key={c.label} {...c} />)}</StatRow>
       </Card>
-
+      </>
+    ),
+    dailyCharts: (
+      <>
       {daily && (
         <div className="an-chart-pair">
           <Card icon={BarChart3}
@@ -304,7 +313,10 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
           </Card>
         </div>
       )}
-
+      </>
+    ),
+    byDid: (
+      <>
       {didRows.length > 0 && (
         <Card icon={PhoneIncoming}
               title={chartTitle(t('analytics.overview.byDid', 'Inbound calls by DID'),
@@ -339,7 +351,10 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
           />
         </Card>
       )}
-
+      </>
+    ),
+    byHour: (
+      <>
       {hasHours && (
         <Card icon={Clock}
               title={chartTitle(t('analytics.overview.byHour', 'Calls by hour of day'),
@@ -369,6 +384,20 @@ export function AnalyticsOverview({ dateRange, onExplore }: Props) {
             />
         </Card>
       )}
+      </>
+    ),
+  };
+
+  return (
+    <div className="u-col u-gap-4">
+      <div className="an-export-row">
+        <AnalyticsExportButton report="overview" dateRange={dateRange}
+          title={t('analytics.export.overviewTitle', 'The period’s figures as a CSV file')} />
+        <AnalyticsExportButton report="trend" dateRange={dateRange}
+          label={t('analytics.export.trendCsv', 'Daily CSV')}
+          title={t('analytics.export.trendTitle', 'Calls per day as a CSV file')} />
+      </div>
+      {layout.order.map((id) => <Fragment key={id}>{sections[id]}</Fragment>)}
     </div>
   );
 }

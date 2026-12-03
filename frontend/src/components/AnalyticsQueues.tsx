@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLayout } from '../lib/analyticsLayout';
 import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, Legend, LabelList, ResponsiveContainer,
@@ -89,6 +90,7 @@ interface Props { dateRange: DateRange }
  */
 export function AnalyticsQueues({ dateRange }: Props) {
   const { t } = useTranslation();
+  const layout = useLayout('queues');
   const [compareBy, setCompareBy] = useState<CompareKey>('sla');
   const [detailQueue, setDetailQueue] = useState<string>(ALL);
 
@@ -233,12 +235,10 @@ export function AnalyticsQueues({ dateRange }: Props) {
     </span>
   );
 
-  return (
-    <div className="u-col u-gap-4">
-      <div className="an-export-row">
-        <AnalyticsExportButton report="queues" dateRange={dateRange}
-          title={t('analytics.export.queuesTitle', 'Every queue’s figures as a CSV file')} />
-      </div>
+  // The sections in the order this person's layout gives; a hidden one is skipped.
+  const sections: Record<string, React.ReactNode> = {
+    queueCards: (
+      <>
       {/* ── 1. One card per queue ── */}
       <div className="dcards">
         {queues.map((q) => (
@@ -260,7 +260,10 @@ export function AnalyticsQueues({ dateRange }: Props) {
           />
         ))}
       </div>
-
+      </>
+    ),
+    compare: (
+      <>
       {/* ── 2. The queues side by side ── */}
       {queues.length > 1 && (
         <Card
@@ -305,7 +308,10 @@ export function AnalyticsQueues({ dateRange }: Props) {
             />
         </Card>
       )}
-
+      </>
+    ),
+    detail: (
+      <>
       {/* ── 3. One queue (or all) in detail ── */}
       <Card
         icon={CalendarRange}
@@ -402,6 +408,17 @@ export function AnalyticsQueues({ dateRange }: Props) {
           </div>
         </div>
       </Card>
+      </>
+    ),
+  };
+
+  return (
+    <div className="u-col u-gap-4">
+      <div className="an-export-row">
+        <AnalyticsExportButton report="queues" dateRange={dateRange}
+          title={t('analytics.export.queuesTitle', 'Every queue’s figures as a CSV file')} />
+      </div>
+      {layout.order.map((id) => <Fragment key={id}>{sections[id]}</Fragment>)}
     </div>
   );
 }
