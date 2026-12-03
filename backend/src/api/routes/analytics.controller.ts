@@ -333,6 +333,41 @@ export class AnalyticsController {
   }
 
   /**
+   * My Performance: the signed-in user's own figures for the period (the Agent Performance
+   * row of their extension), for any role with an extension -- agents included, who have no
+   * team analytics. Only ever their own extension: the scope is the token, not a parameter.
+   */
+  @Get('/api/analytics/my-performance')
+  @Auth('user')
+  async analyticsMyPerformance(@Req() req: Request) {
+    const ext = ownExtension(req);
+    const [dateFrom, dateTo] = dateRange(req);
+    return guarded('analytics my performance', async () => {
+      const rows = await analyticsModule.computeAgentPerformance(dateFrom, dateTo, { allowedAgents: [ext] });
+      return { extension: ext, row: rows.find((r) => String(r.agent_extension) === ext) ?? null };
+    });
+  }
+
+  /** My Performance's call list: /api/analytics/agent-calls for the user's own extension. */
+  @Get('/api/analytics/my-calls')
+  @Auth('user')
+  async analyticsMyCalls(@Req() req: Request) {
+    const ext = ownExtension(req);
+    const q = req.query as QueryParams;
+    const direction = qStr(q, 'direction', null);
+    if (direction && !(analyticsModule.AGENT_CALL_DIRECTIONS as readonly string[]).includes(direction.toUpperCase())) {
+      throw new HttpError(400, 'Unknown direction');
+    }
+    const [dateFrom, dateTo] = dateRange(req);
+    return guarded('analytics my calls', () => analyticsModule.computeAgentCalls(ext, dateFrom, dateTo, {
+      direction,
+      status: qStr(q, 'status', null),
+      page: Math.max(1, qInt(q, 'page', 1)),
+      pageSize: Math.min(200, Math.max(1, qInt(q, 'page_size', 50))),
+    }));
+  }
+
+  /**
    * One agent's calls for the period, split by direction, with the paginated call list
    * behind it (`direction`, `status` filters). Backs the Agent Performance row click.
    * Scope-checked on the same allowed_agents list as the table, so a supervisor cannot open
@@ -640,7 +675,15 @@ export class AnalyticsController {
       fcr_window_days: get(fcr, 'window_days', defaults.window_days),
       short_abandon_secs: get(fcr, 'short_abandon_secs', defaults.short_abandon_secs),
       callback_window_hours: get(fcr, 'callback_window_hours', defaults.callback_window_hours),
+      count_internal_calls: await analyticsModule.countInternalCalls(),
     }));
+  }
+
+  /** What every analytics screen needs to know about how figures are counted (any signed-in user). */
+  @Get('/api/analytics/display-settings')
+  @Auth('user')
+  async getDisplaySettings() {
+    return { count_internal_calls: await analyticsModule.countInternalCalls() };
   }
 
   /**
@@ -675,6 +718,11 @@ export class AnalyticsController {
     const fcrIn = fcrFields.some((f) => f in body);
     const fcrVals = Object.fromEntries(fcrFields.filter((f) => f in body).map((f) => [f, settingInt(f, body[f], R[f])]));
 
+    let countInternal: boolean | null = null;
+    if ('count_internal_calls' in body) {
+      if (typeof body.count_internal_calls !== 'boolean') throw new HttpError(400, 'count_internal_calls must be true or false');
+      countInternal = body.count_internal_calls;
+    }
     return guarded('analytics settings save', async () => {
       const failed = (what: string) => {
         log.error('analytics settings save: %s was not saved', what);
@@ -695,7 +743,19 @@ export class AnalyticsController {
         );
         if (!ok) throw failed('fcr settings');
       }
+      if (countInternal !== null
+        && !(await dbm.setSetting(analyticsModule.COUNT_INTERNAL_SETTING, countInternal ? '1' : '0'))) {
+        throw failed('count_internal_calls');
+      }
       return { ok: true };
     });
   }
 }
+
+/** The signed-in user's own extension, or a 400 when the account has none. */
+function ownExtension(req: Request): string {
+  const ext = String(principal(req).extension ?? '').trim();
+  if (!/^\d+$/.test(ext)) throw new HttpError(400, 'Your account has no extension');
+  return ext;
+}
+

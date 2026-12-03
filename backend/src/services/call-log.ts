@@ -768,6 +768,8 @@ export function callLogRow(cdr: Row, facts: CelFacts | null | undefined): Row {
     src: origin ?? dget(cdr, 'src'),
     dst: dget(cdr, 'dst'),
     phone_number: phoneNumber,
+    // The number the caller dialled (inbound), when the CDR records it.
+    did: callType === 'IN' ? (strOr(dget(cdr, 'did')) || null) : null,
     // The caller-ID name is the remote party's only on an inbound call.
     customer_name: resolveCustomerName(callType === 'IN' ? dget(cdr, 'cnam') : null, phoneNumber),
     duration: dget(cdr, 'duration'),

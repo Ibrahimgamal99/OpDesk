@@ -187,6 +187,16 @@ export const AGENT_EXT_EXPR = "SUBSTRING_INDEX(SUBSTRING_INDEX(last_leg.dstchann
 // dst is the queue's own extension, so the guard is a numeric destination.
 export const REAL_QUEUE_LEG_SQL = "AND {leg}.dst REGEXP '^[0-9]+$'";
 
+/**
+ * A leg that entered a queue: Queue() ran on it, or it hung up in FreePBX's queue context
+ * before Queue() started -- during the queue's greeting. That caller entered the queue, so
+ * every queue figure counts them as offered and abandoned; reading lastapp alone dropped them.
+ */
+export function queueLegSql(leg = ''): string {
+  const p = leg ? `${leg}.` : '';
+  return `(${p}lastapp = 'Queue' OR ${p}dcontext = 'ext-queues')`;
+}
+
 /** The `AND ...` fragment that keeps a queue query to real inbound queue calls. */
 export function realQueueCond(leg = 'first_leg'): string {
   return REAL_QUEUE_LEG_SQL.split('{leg}').join(leg);
@@ -476,7 +486,7 @@ export function queueCdrSql(extraSql = ''): string {
             ) x ON c.linkedid = x.linkedid AND c.sequence = x.max_seq
         ) last_leg ON first_leg.linkedid = last_leg.linkedid
     WHERE
-        first_leg.lastapp = 'Queue'
+        ${queueLegSql('first_leg')}
         ${realQueueCond()}
         AND first_leg.calldate >= ?
         AND first_leg.calldate < DATE_ADD(?, INTERVAL 1 DAY)
@@ -523,9 +533,9 @@ export function allCdrSql(extraSql = ''): string {
         ${LAST_LEG_BILLSEC_SQL}         AS billsec,
         ${LAST_LEG_DISPOSITION_SQL}     AS disposition,
         GREATEST(CASE
-            WHEN first_leg.lastapp = 'Queue' AND ${ANSWERED_SQL}
+            WHEN ${queueLegSql('first_leg')} AND ${ANSWERED_SQL}
             THEN first_leg.duration - last_leg.billsec
-            WHEN first_leg.lastapp = 'Queue'
+            WHEN ${queueLegSql('first_leg')}
             THEN first_leg.duration
             ELSE 0
         END, 0)                         AS wait_secs,
@@ -958,7 +968,7 @@ export async function computeFcr(
          FROM cdr
         WHERE calldate >= ?
           AND calldate < ?
-          AND lastapp = 'Queue'
+          AND ${queueLegSql()}
           ${realQueueCond('cdr')}
           ${queueCond}
         ORDER BY calldate`,
@@ -1073,7 +1083,18 @@ export async function periodCallLogRows(
     outcomes,
   });
   if (!rows.length) await query('SELECT 1 FROM cdr LIMIT 1', [], 'cdr');
-  return queueScopeFilter(rows, allowedQueues);
+  // Internal calls (extension to extension) leave every report in one place when the admin
+  // turned "Count internal calls" off.
+  const kept = (await countInternalCalls()) ? rows : rows.filter((r) => r.call_type === 'IN' || r.call_type === 'OUT');
+  return queueScopeFilter(kept, allowedQueues);
+}
+
+/** Settings -> Analytics "Count internal calls": '0' leaves extension-to-extension calls out of
+ *  the reports. On unless set to '0', so reports read as before until an admin turns it off. */
+export const COUNT_INTERNAL_SETTING = 'COUNT_INTERNAL_CALLS';
+
+export async function countInternalCalls(): Promise<boolean> {
+  return String((await dbm.getSetting(COUNT_INTERNAL_SETTING, '1')) ?? '1').trim() !== '0';
 }
 
 /**
@@ -1370,6 +1391,31 @@ export async function computeAgentPerformance(
   const inScope = allowedAgents === null ? null : new Set(allowedAgents.map(String));
 
   const allRows = await periodCallLogRows(df, dt, null, allowedAgents);
+  // A ring shorter than this is the caller giving up at once: still a missed call, never held
+  // against the agent's rates (the same Short-abandon setting the queue figures use).
+  const shortRingSecs = intOr0(dget(await getFcrSettings(), 'short_abandon_secs', 5));
+
+  // Each agent's answered calls as [start, end] ms, to tell a miss that rang while the agent
+  // was already talking (call waiting on a direct call) from one they could have taken.
+  const talking = new Map<string, Array<[number, number, string]>>();
+  for (const r of allRows) {
+    const ext = sgetOr(r, 'extension');
+    if (!ext || !rowAnswered(r) || !(r.calldate instanceof Date)) continue;
+    // Talking from the answer (the ring before it is not talking) to the hang-up.
+    const dur = intOr0(dget(r, 'duration', null));
+    const talk = intOr0(dget(r, 'talk', null));
+    const endMs = r.calldate.getTime() + dur * 1000;
+    const startMs = endMs - Math.min(talk, dur) * 1000;
+    const list = talking.get(ext) ?? [];
+    list.push([startMs, endMs, sgetOr(r, 'linkedid')]);
+    talking.set(ext, list);
+  }
+  const busyAt = (ext: string, r: Row): boolean => {
+    if (!(r.calldate instanceof Date)) return false;
+    const t = r.calldate.getTime();
+    const lid = sgetOr(r, 'linkedid');
+    return (talking.get(ext) ?? []).some(([a, b, l]) => l !== lid && a <= t && t < b);
+  };
 
   const byAgentTotal = new Map<string, number>(); // customer calls handled (inbound + outbound)
   const byAgentAnswered = new Map<string, number>();
@@ -1381,6 +1427,8 @@ export async function computeAgentPerformance(
   const byAgentInternal = new Map<string, number>(); // extension to extension: counted, not ranked
   const dailyTrend = new Map<string, Map<string, number>>(); // agent -> day -> answered
   const byAgentMissed = new Map<string, number>(); // calls that rang the agent, unanswered
+  const byAgentMissedBusy = new Map<string, number>(); // ...while the agent was on another call
+  const byAgentMissedShort = new Map<string, number>(); // ...for under the Short-abandon setting
   const byAgentPeople = new Map<string, PersonCall[]>(); // for answer_rate
   const seen: string[] = []; // first-seen order of every listed agent
 
@@ -1403,8 +1451,20 @@ export async function computeAgentPerformance(
     inc(byAgentTotal, ext);
     if (callType === 'IN') inc(byAgentInbound, ext);
     else inc(byAgentOutbound, ext);
-    if (!answered && callType === 'IN') inc(byAgentMissed, ext);
-    pushTo(byAgentPeople, ext, { answered, counterparty: counterpartyKey(r) });
+    // A miss that rang while the agent was already talking, or only for a moment, stays a
+    // missed call but is left out of the answer rate: nobody could have taken it.
+    let rated = true;
+    if (!answered && callType === 'IN') {
+      inc(byAgentMissed, ext);
+      if (busyAt(ext, r)) {
+        inc(byAgentMissedBusy, ext);
+        rated = false;
+      } else if (duration < shortRingSecs) {
+        inc(byAgentMissedShort, ext);
+        rated = false;
+      }
+    }
+    if (rated) pushTo(byAgentPeople, ext, { answered, counterparty: counterpartyKey(r) });
 
     if (answered) {
       inc(byAgentAnswered, ext);
@@ -1426,9 +1486,22 @@ export async function computeAgentPerformance(
     }
   }
 
-  // 7-day daily trend: the last 7 days of the selected period
+  // 7-day daily trend: the 7 days ending on the period's last day. A period shorter than that
+  // ("Today") drew six zeros: the days before it are read too, answered calls only.
   const trendDays: string[] = [];
   for (let i = 6; i >= 0; i--) trendDays.push(addDaysYmd(dt, -i));
+  if (trendDays[0] < df) {
+    const before = await periodCallLogRows(trendDays[0], addDaysYmd(df, -1), null, allowedAgents);
+    for (const r of before) {
+      const ext = sgetOr(r, 'extension');
+      if (!ext || (inScope && !inScope.has(ext)) || !rowAnswered(r) || !truthy(r.calldate)) continue;
+      const callType = dget<unknown>(r, 'call_type', '');
+      if (callType !== 'IN' && callType !== 'OUT') continue;
+      let days = dailyTrend.get(ext);
+      if (!days) dailyTrend.set(ext, (days = new Map()));
+      inc(days, dateIso(r.calldate as Date));
+    }
+  }
 
   const g = (m: Map<string, number>, k: string) => m.get(k) ?? 0;
   const result: Row[] = [];
@@ -1459,12 +1532,18 @@ export async function computeAgentPerformance(
       answer_rate: peopleRates(byAgentPeople.get(aExt) ?? []).answer_rate,
       talk_secs: totalBillsec,
       missed_calls: g(byAgentMissed, aExt),
+      // Misses kept out of answer_rate: rang while on another call / for under the
+      // Short-abandon setting. inbound_rated is the inbound calls the rate is counted over.
+      missed_while_busy: g(byAgentMissedBusy, aExt),
+      missed_short: g(byAgentMissedShort, aExt),
+      inbound_rated: g(byAgentInbound, aExt) - g(byAgentMissedBusy, aExt) - g(byAgentMissedShort, aExt),
     });
   }
 
   result.sort((a, b) => b.answered_calls - a.answered_calls);
+  // Agents with the same answered count share a rank (1, 2, 2, 4).
   result.forEach((row, i) => {
-    row.rank = i + 1;
+    row.rank = i > 0 && row.answered_calls === result[i - 1].answered_calls ? result[i - 1].rank : i + 1;
   });
   return result;
 }
@@ -1648,7 +1727,7 @@ export async function computeHourlyHeatmap(
                     GROUP BY linkedid
                 ) x ON c.linkedid=x.linkedid AND c.sequence=x.max_seq
             ) last_leg ON first_leg.linkedid=last_leg.linkedid
-        WHERE first_leg.lastapp='Queue'
+        WHERE ${queueLegSql('first_leg')}
           ${realQueueCond()}
           AND first_leg.calldate >= ?
           AND first_leg.calldate < DATE_ADD(?, INTERVAL 1 DAY)
@@ -1862,9 +1941,11 @@ export async function computeVolumeSeries(
   dateTo: string | null | undefined,
   allowedQueues: Scope = null,
   allowedAgents: Scope = null,
-): Promise<{ trend: Row[]; hourly: HourVolume[] }> {
+): Promise<{ trend: Row[]; hourly: HourVolume[]; by_did: DidVolume[] }> {
   const [df, dt] = defaultDates(dateFrom, dateTo);
   const allRows = await periodCallLogRows(df, dt, allowedQueues, allowedAgents);
+  // Inbound calls per number dialled (the CDR's DID), most calls first.
+  const byDid = new Map<string, { calls: number; answered: number }>();
 
   interface DayStats {
     in_total: number; in_answered: number; in_abandoned: number;
@@ -1898,6 +1979,13 @@ export async function computeVolumeSeries(
       }
       if (answered) s.in_answered += 1;
       else s.in_abandoned += 1;
+      const did = sget(r, 'did');
+      if (did) {
+        const d = byDid.get(did) ?? { calls: 0, answered: 0 };
+        d.calls += 1;
+        if (answered) d.answered += 1;
+        byDid.set(did, d);
+      }
     } else if (callType === 'OUT') {
       s.out_total += 1;
       if (h) h.outbound += 1;
@@ -1925,7 +2013,20 @@ export async function computeVolumeSeries(
       customers_answered: s?.people_answered.size ?? 0,
     });
   }
-  return { trend, hourly };
+  const didNames = byDid.size ? await dbm.getDidNames() : {};
+  const by_did: DidVolume[] = [...byDid.entries()]
+    .map(([did, d]) => ({ did, name: didNames[did] ?? null, calls: d.calls, answered: d.answered }))
+    .sort((a, b) => b.calls - a.calls || a.did.localeCompare(b.did));
+  return { trend, hourly, by_did };
+}
+
+/** Inbound calls to one dialled number (DID) in the period. */
+export interface DidVolume {
+  did: string;
+  /** The inbound route's name in the PBX, when it has one. */
+  name: string | null;
+  calls: number;
+  answered: number;
 }
 
 /** The daily trend alone (computeVolumeSeries without the hourly series). */
@@ -1980,7 +2081,7 @@ export async function refreshHourlyBucket(
                 GROUP BY linkedid
               ) x ON c.linkedid=x.linkedid AND c.sequence=x.ms
              ) last_leg ON first_leg.linkedid=last_leg.linkedid
-        WHERE first_leg.lastapp='Queue'
+        WHERE ${queueLegSql('first_leg')}
           ${realQueueCond()}
           AND first_leg.calldate >= ?
           AND first_leg.calldate < ?

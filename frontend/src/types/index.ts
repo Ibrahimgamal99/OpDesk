@@ -505,6 +505,12 @@ export interface AgentKPIRow {
   aht_secs: number | null;
   sla_contribution_pct: number | null;
   daily_trend: number[];
+  /** Inbound calls that rang this agent and were not answered. */
+  missed_calls?: number;
+  /** Misses left out of the answer rate: rang while the agent was on another call, or for
+   *  under the Short-abandon setting. Still missed calls. */
+  missed_while_busy?: number;
+  missed_short?: number;
 }
 
 /** GET /api/analytics/agent-calls: one agent's calls by direction, and the list behind them. */
@@ -600,6 +606,8 @@ export interface AnalyticsSettings {
   fcr_window_days: number;
   short_abandon_secs: number;
   callback_window_hours: number;
+  /** Off: extension-to-extension calls leave every report (on unless an admin turned it off). */
+  count_internal_calls?: boolean;
 }
 
 
@@ -736,3 +744,13 @@ export interface CallNotification {
   /** A call status (components/callStatus.ts); anything else passes through raw. */
   reason: string | null;
 }
+
+/** GET /api/analytics/trend by_did: inbound calls to one dialled number in the period. */
+export interface DidVolume {
+  did: string;
+  /** The inbound route's name in the PBX, when it has one. */
+  name: string | null;
+  calls: number;
+  answered: number;
+}
+

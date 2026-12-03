@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLayout } from '../lib/analyticsLayout';
 import {
   LineChart, Line, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, LabelList,
 } from 'recharts';
@@ -8,14 +9,15 @@ import { BarChart3, ChevronUp, ChevronDown, Users } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import type { AgentKPIRow } from '../types';
 import {
-  fmtSecs, fmtPct, slaProgressClass, buildDateParams, analyticsGet, useAnalyticsFetch, kpiTip, pctOf, rangeLabel,
+  fmtSecs, fmtPct, slaProgressClass, buildDateParams, analyticsGet, useAnalyticsFetch, useCountInternal, kpiTip, pctOf, rangeLabel,
 } from './analyticsUtils';
 import { Alert, Badge, Card, Dropdown, EmptyState, Tooltip } from './ui';
 import { AnalyticsExportButton } from './AnalyticsExport';
 import { AgentCallsModal } from './AgentCallsModal';
+import { ChartOrTable, seriesColumns } from './ChartOrTable';
 
 type SortKey = 'rank' | 'agent_name' | 'total_calls' | 'answered_calls' | 'inbound_calls' | 'outbound_calls'
-  | 'internal_calls' | 'aht_secs' | 'sla_contribution_pct';
+  | 'internal_calls' | 'missed_calls' | 'aht_secs' | 'sla_contribution_pct';
 type SortDir = 'asc' | 'desc';
 
 function sortRows(rows: AgentKPIRow[], key: SortKey, dir: SortDir): AgentKPIRow[] {
@@ -81,6 +83,8 @@ interface Props { dateRange: DateRange }
  */
 export function AnalyticsAgents({ dateRange }: Props) {
   const { t } = useTranslation();
+  const countInternal = useCountInternal();
+  const layout = useLayout('agents');
   const [sortKey, setSortKey] = useState<SortKey>('rank');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [compareBy, setCompareBy] = useState<CompareKey>('answered');
@@ -130,12 +134,85 @@ export function AnalyticsAgents({ dateRange }: Props) {
       tip: { text: 'Calls that came in to this agent.' } },
     { key: 'outbound_calls',       label: t('direction.outbound', 'Outbound'), tipKey: 'analytics.tip.agents.outbound',
       tip: { text: 'Calls this agent placed.' } },
-    { key: 'internal_calls',       label: t('direction.internal', 'Internal'), tipKey: 'analytics.tip.agents.internal',
-      tip: { text: 'Calls between extensions. Shown for the time they take, but not customer work: they are not in the total and do not count towards the rank.' } },
+    ...(countInternal ? [{ key: 'internal_calls' as SortKey, label: t('direction.internal', 'Internal'), tipKey: 'analytics.tip.agents.internal',
+      tip: { text: 'Calls between extensions. Shown for the time they take, but not customer work: they are not in the total and do not count towards the rank.' } }] : []),
+    { key: 'missed_calls',         label: t('analytics.agents.missed', 'Missed'), tipKey: 'analytics.tip.agents.missed',
+      tip: { text: 'Inbound calls that rang this agent and were not answered. A ring while they were already on another call, or one shorter than the Short-abandon setting, is still listed here but left out of the answer rate.' } },
     { key: 'aht_secs',             label: t('metrics.aht'),      tipKey: 'metrics.tip.aht' },
     { key: 'sla_contribution_pct', label: t('analytics.agents.slaContrib'), tipKey: 'analytics.tip.agents.slaContribution',
       tip: { text: 'How often this agent picked up queue calls in time. Blank if they take no queue calls.', formula: 'answered in time ÷ queue calls answered' } },
   ];
+
+  // The data columns in the order this person's layout gives (Internal only while internal
+  // calls are counted); rank and agent always lead.
+  const dataKeys = layout.order.filter((k) => k !== 'internal_calls' || countInternal);
+  const headColumns = [
+    ...columns.filter((c) => c.key === 'rank' || c.key === 'agent_name'),
+    ...dataKeys.map((k) => columns.find((c) => c.key === k) ?? { key: k as SortKey, label: '' }),
+  ];
+  // One cell per data column, so the table can follow the person's layout (order, hidden).
+  const cellFor = (k: string, a: AgentRow): React.ReactNode => {
+    switch (k) {
+      case 'total_calls': return (
+        <td className="num u-semibold">
+                      {a.total_calls.toLocaleString()}
+                    </td>
+      );
+      case 'answered_calls': return (
+        <td className="num">{a.answered_calls.toLocaleString()}</td>
+      );
+      case 'inbound_calls': return (
+        <td className="num u-fg-accent">{(a.inbound_calls ?? 0).toLocaleString()}</td>
+      );
+      case 'outbound_calls': return (
+        <td className="num u-fg-warning">{(a.outbound_calls ?? 0).toLocaleString()}</td>
+      );
+      case 'internal_calls': return (
+        <td className="num muted">{(a.internal_calls ?? 0).toLocaleString()}</td>
+      );
+      case 'missed_calls': return (
+        <td className="num">
+                      {(a.missed_calls ?? 0).toLocaleString()}
+                      {((a.missed_while_busy ?? 0) > 0 || (a.missed_short ?? 0) > 0) && (
+                        <div className="cl-secondary" title={t('analytics.agents.missedNotRatedTip', 'Left out of the answer rate')}>
+                          {[
+                            (a.missed_while_busy ?? 0) > 0 ? t('analytics.agents.missedBusy', { defaultValue: '{{n}} on another call', n: a.missed_while_busy }) : null,
+                            (a.missed_short ?? 0) > 0 ? t('analytics.agents.missedShort', { defaultValue: '{{n}} short rings', n: a.missed_short, count: a.missed_short }) : null,
+                          ].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                    </td>
+      );
+      case 'aht_secs': return (
+        <td className="num">{fmtSecs(a.aht_secs)}</td>
+      );
+      case 'sla_contribution_pct': return (
+        <td>
+                      {a.sla_contribution_pct !== null ? (
+                        <div className="an-sla-cell">
+                          <Badge tone={a.sla_contribution_pct >= 80 ? 'success' : 'danger'}>
+                            {fmtPct(a.sla_contribution_pct)}
+                          </Badge>
+                          <div className="an-progress">
+                            <div
+                              className={`an-progress-fill u-fill-x ${slaProgressClass(a.sla_contribution_pct)}`}
+                              style={{ '--u-fill': `${a.sla_contribution_pct}%` } as React.CSSProperties}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <Badge tone="neutral">—</Badge>
+                      )}
+                    </td>
+      );
+      case 'trend': return (
+        <td className="an-col-fit">
+                      {a.daily_trend.length > 1 && <TinySparkline data={a.daily_trend} />}
+                    </td>
+      );
+      default: return null;
+    }
+  };
 
   // ── Comparison: one figure across every agent ──────────────────────────────
   // Answer rate counts people, so it is offered only when the server sends it per agent;
@@ -193,7 +270,13 @@ export function AnalyticsAgents({ dateRange }: Props) {
             <table className="an-table">
               <thead>
                 <tr>
-                  {columns.map(c => (
+                  {headColumns.map(c => c.key === ('trend' as SortKey) ? (
+                  <th className="u-nowrap">
+                    {t('analytics.agents.trend7d')}
+                    <Tooltip {...kpiTip(t, 'analytics.tip.agents.trend', t('analytics.agents.trend7d'), undefined,
+                      { text: 'Calls answered per day, last 7 days.' })} />
+                  </th>
+                  ) : (
                     <th
                       key={c.key}
                       className={[
@@ -207,11 +290,6 @@ export function AnalyticsAgents({ dateRange }: Props) {
                       {c.tipKey && <Tooltip {...kpiTip(t, c.tipKey, c.label, undefined, c.tip)} />}
                     </th>
                   ))}
-                  <th className="u-nowrap">
-                    {t('analytics.agents.trend7d')}
-                    <Tooltip {...kpiTip(t, 'analytics.tip.agents.trend', t('analytics.agents.trend7d'), undefined,
-                      { text: 'Calls answered per day, last 7 days.' })} />
-                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -237,34 +315,7 @@ export function AnalyticsAgents({ dateRange }: Props) {
                         </div>
                       </div>
                     </td>
-                    <td className="num u-semibold">
-                      {a.total_calls.toLocaleString()}
-                    </td>
-                    <td className="num">{a.answered_calls.toLocaleString()}</td>
-                    <td className="num u-fg-accent">{(a.inbound_calls ?? 0).toLocaleString()}</td>
-                    <td className="num u-fg-warning">{(a.outbound_calls ?? 0).toLocaleString()}</td>
-                    <td className="num muted">{(a.internal_calls ?? 0).toLocaleString()}</td>
-                    <td className="num">{fmtSecs(a.aht_secs)}</td>
-                    <td>
-                      {a.sla_contribution_pct !== null ? (
-                        <div className="an-sla-cell">
-                          <Badge tone={a.sla_contribution_pct >= 80 ? 'success' : 'danger'}>
-                            {fmtPct(a.sla_contribution_pct)}
-                          </Badge>
-                          <div className="an-progress">
-                            <div
-                              className={`an-progress-fill u-fill-x ${slaProgressClass(a.sla_contribution_pct)}`}
-                              style={{ '--u-fill': `${a.sla_contribution_pct}%` } as React.CSSProperties}
-                            />
-                          </div>
-                        </div>
-                      ) : (
-                        <Badge tone="neutral">—</Badge>
-                      )}
-                    </td>
-                    <td className="an-col-fit">
-                      {a.daily_trend.length > 1 && <TinySparkline data={a.daily_trend} />}
-                    </td>
+                    {dataKeys.map((k) => <Fragment key={k}>{cellFor(k, a)}</Fragment>)}
                   </tr>
                 ))}
               </tbody>
@@ -298,7 +349,10 @@ export function AnalyticsAgents({ dateRange }: Props) {
           {compareRows.length === 0 ? (
             <EmptyState size="sm" icon={BarChart3} title={t('analytics.empty', 'No data for this period')} />
           ) : (
-            <div className="an-chart-wrap" dir="ltr">
+            <ChartOrTable
+              id="agents.compare"
+              label={compare.label}
+              chart={<div className="an-chart-wrap" dir="ltr">
               <ResponsiveContainer width="100%" height={Math.max(120, 32 + compareRows.length * 36)}>
                 <BarChart data={compareRows} layout="vertical" margin={{ top: 4, right: 72, bottom: 0, left: 8 }}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
@@ -315,7 +369,11 @@ export function AnalyticsAgents({ dateRange }: Props) {
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
-            </div>
+            </div>}
+              rows={compareRows}
+              rowKey={(r) => String(r.name)}
+              columns={seriesColumns<(typeof compareRows)[number]>({ key: 'name', header: t('fields.agent') }, [{ key: 'value', header: compare.label, value: (r) => r.value, format: fmtCompare }])}
+            />
           )}
         </Card>
       )}

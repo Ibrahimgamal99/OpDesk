@@ -1,19 +1,24 @@
+import { ChartOrTable, seriesColumns } from './ChartOrTable';
+import { Fragment } from 'react';
+import type React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLayout } from '../lib/analyticsLayout';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, Legend, ResponsiveContainer,
 } from 'recharts';
 import {
-  BarChart3, Clock, Gauge, Headset, Hourglass, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, RefreshCcw, Undo2,
+  BarChart3, Clock, Gauge, Headset, Hourglass, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, RefreshCcw, SlidersHorizontal, Undo2,
 } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
-import type { ExecutiveKPIResponse, HourVolume, VolumeTrendPoint } from '../types';
+import type { DidVolume, ExecutiveKPIResponse, HourVolume, VolumeTrendPoint } from '../types';
 import {
-  fmtSecs, fmtPct, buildDateParams, analyticsGet, useAnalyticsFetch, kpiTip, metricTips, rangeLabel,
+  fmtSecs, fmtPct, buildDateParams, analyticsGet, useAnalyticsFetch, useCountInternal, kpiTip, metricTips, rangeLabel,
   slaVerdict, abandonVerdict, fcrVerdict, perPersonRateVerdict,
 } from './analyticsUtils';
-import { Alert, Card, Tooltip } from './ui';
+import { Alert, Card, EmptyState, Tooltip } from './ui';
 import { StatCard, StatRow, VERDICT_TONE, type StatCardProps } from './FigureCards';
 import { DirectionCards, SummaryStats, figuresFromKpis } from './DirectionCards';
+import type { ExploreFilter } from './AnalyticsDrilldown';
 import { AnalyticsExportButton } from './AnalyticsExport';
 
 function delta(a: number | null | undefined, b: number | null | undefined): number | null {
@@ -21,7 +26,11 @@ function delta(a: number | null | undefined, b: number | null | undefined): numb
   return parseFloat((a - b).toFixed(1));
 }
 
-interface Props { dateRange: DateRange }
+interface Props {
+  dateRange: DateRange;
+  /** Opens the drilldown on the calls behind a clicked figure. */
+  onExplore?: (filter: ExploreFilter) => void;
+}
 
 /**
  * Analytics → Overview: the chosen range, top to bottom.
@@ -34,22 +43,25 @@ interface Props { dateRange: DateRange }
  *
  * Every chart has one axis: a rate and a count never share a plot.
  */
-export function AnalyticsOverview({ dateRange }: Props) {
+export function AnalyticsOverview({ dateRange, onExplore }: Props) {
   const { t } = useTranslation();
+  const countInternal = useCountInternal();
+  const layout = useLayout('overview');
   const { data, loading, error } = useAnalyticsFetch(
     async () => {
       const params = buildDateParams(dateRange.from, dateRange.to);
       const [kpis, trendResp] = await Promise.all([
         analyticsGet<ExecutiveKPIResponse>(`/api/analytics/overview?${params}`),
-        analyticsGet<{ trend: VolumeTrendPoint[]; hourly?: HourVolume[] }>(`/api/analytics/trend?${params}`),
+        analyticsGet<{ trend: VolumeTrendPoint[]; hourly?: HourVolume[]; by_did?: DidVolume[] }>(`/api/analytics/trend?${params}`),
       ]);
-      return { kpis, trend: trendResp.trend || [], hourly: trendResp.hourly || [] };
+      return { kpis, trend: trendResp.trend || [], hourly: trendResp.hourly || [], byDid: trendResp.by_did || [] };
     },
     [dateRange],
   );
   const kpis = data?.kpis ?? null;
   const trend = data?.trend ?? [];
   const hourly = data?.hourly ?? [];
+  const byDid = data?.byDid ?? [];
 
   if (loading) {
     return (
@@ -91,6 +103,7 @@ export function AnalyticsOverview({ dateRange }: Props) {
   const period = rangeLabel(dateRange);
 
   // ── 3. Queue service: how the queue treated the people who waited in it ─────
+  const showCalls = t('analytics.explore.show', 'Show these calls');
   const queueService: StatCardProps[] = [
     {
       icon: <Gauge size={16} />,
@@ -111,6 +124,7 @@ export function AnalyticsOverview({ dateRange }: Props) {
       delta: delta(cur.abandonment_rate, prev?.abandonment_rate),
       good: 'down',
       tone: VERDICT_TONE[abandonVerdict(cur.abandonment_rate)],
+      ...(onExplore ? { onClick: () => onExplore({ direction: 'IN', disposition: 'ABANDONED' }), clickLabel: showCalls } : {}),
     },
     {
       icon: <PhoneOff size={16} />,
@@ -192,6 +206,12 @@ export function AnalyticsOverview({ dateRange }: Props) {
   const daily = byDay.length > 1;           // one day has no trend to draw
   const byHour = hourly.map((h) => ({ ...h, label: `${String(h.hour).padStart(2, '0')}:00` }));
   const hasHours = byHour.some((h) => h.inbound + h.outbound + h.internal > 0);
+  // Inbound calls per number dialled; the route's name where the PBX gives one.
+  const didRows = byDid.map((d) => ({
+    ...d,
+    label: d.name ? `${d.name} (${d.did})` : d.did,
+    unanswered: d.calls - d.answered,
+  }));
 
   const tooltipStyle = {
     background: 'var(--bg-card)',
@@ -212,25 +232,30 @@ export function AnalyticsOverview({ dateRange }: Props) {
     </span>
   );
 
-  return (
-    <div className="u-col u-gap-4">
-      <div className="an-export-row">
-        <AnalyticsExportButton report="overview" dateRange={dateRange}
-          title={t('analytics.export.overviewTitle', 'The period’s figures as a CSV file')} />
-        <AnalyticsExportButton report="trend" dateRange={dateRange}
-          label={t('analytics.export.trendCsv', 'Daily CSV')}
-          title={t('analytics.export.trendTitle', 'Calls per day as a CSV file')} />
-      </div>
-      <SummaryStats figures={figures} previous={previous} />
-      <DirectionCards figures={figures} previous={previous} periodLabel={period} />
-
+  // The sections in the order this person's layout gives; a hidden one is skipped.
+  const sections: Record<string, React.ReactNode> = {
+    summary: (
+      <>
+      <SummaryStats figures={figures} previous={previous} onExplore={onExplore} />
+      </>
+    ),
+    directions: (
+      <>
+      <DirectionCards figures={figures} previous={previous} periodLabel={period} onExplore={onExplore} />
+      </>
+    ),
+    queueService: (
+      <>
       <Card icon={Headset}
             title={chartTitle(t('analytics.overview.queueService', 'Queue service'),
               kpiTip(t, 'analytics.tip.overview.queueService', t('analytics.overview.queueService', 'Queue service'), undefined,
                 { text: 'How the queues treated the people who waited in them: how fast they were answered, how many gave up, and whether they had to call again.' }))}>
         <StatRow>{[...queueService, ...recovery].map((c) => <StatCard key={c.label} {...c} />)}</StatRow>
       </Card>
-
+      </>
+    ),
+    dailyCharts: (
+      <>
       {daily && (
         <div className="an-chart-pair">
           <Card icon={BarChart3}
@@ -238,7 +263,10 @@ export function AnalyticsOverview({ dateRange }: Props) {
                   kpiTip(t, 'analytics.tip.overview.byDirection', t('analytics.overview.byDirection', 'Calls by direction'), undefined,
                     { text: 'Inbound, outbound and internal calls per day.' }))}
                 description={period}>
-            <div className="an-chart-wrap" dir="ltr">
+            <ChartOrTable
+              id="overview.byDirection"
+              label={t('analytics.overview.byDirection', 'Calls by direction')}
+              chart={<div className="an-chart-wrap" dir="ltr">
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={byDay} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
@@ -247,18 +275,25 @@ export function AnalyticsOverview({ dateRange }: Props) {
                   <ChartTooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--bg-tertiary)' }} />
                   <Legend wrapperStyle={{ fontSize: 'var(--text-xs)', paddingTop: 8 }} iconType="circle" iconSize={8} />
                   <Bar dataKey="inbound" name={inbound} stackId="d" fill="var(--chart-inbound)" {...seg} />
-                  <Bar dataKey="outbound" name={outbound} stackId="d" fill="var(--chart-outbound)" {...seg} />
-                  <Bar dataKey="internal" name={internal} stackId="d" fill="var(--text-muted)" radius={top} {...seg} />
+                  <Bar dataKey="outbound" name={outbound} stackId="d" fill="var(--chart-outbound)" radius={countInternal ? undefined : top} {...seg} />
+                  {countInternal && <Bar dataKey="internal" name={internal} stackId="d" fill="var(--text-muted)" radius={top} {...seg} />}
                 </BarChart>
               </ResponsiveContainer>
-            </div>
+            </div>}
+              rows={byDay}
+              rowKey={(r) => String(r.date)}
+              columns={seriesColumns<(typeof byDay)[number]>({ key: 'date', header: t('fields.date', 'Date') }, [{ key: 'inbound', header: inbound, value: (r) => r.inbound }, { key: 'outbound', header: outbound, value: (r) => r.outbound }, ...(countInternal ? [{ key: 'internal', header: internal, value: (r: (typeof byDay)[number]) => r.internal }] : [])])}
+            />
           </Card>
           <Card icon={PhoneIncoming}
                 title={chartTitle(t('analytics.overview.inboundOutcomes', 'Inbound outcomes'),
                   kpiTip(t, 'analytics.tip.overview.inboundOutcomes', t('analytics.overview.inboundOutcomes', 'Inbound outcomes'), undefined,
                     { text: 'Inbound calls per day: answered, and the ones nobody answered.' }))}
                 description={period}>
-            <div className="an-chart-wrap" dir="ltr">
+            <ChartOrTable
+              id="overview.inboundOutcomes"
+              label={t('analytics.overview.inboundOutcomes', 'Inbound outcomes')}
+              chart={<div className="an-chart-wrap" dir="ltr">
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={byDay} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                   <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
@@ -270,18 +305,66 @@ export function AnalyticsOverview({ dateRange }: Props) {
                   <Bar dataKey="abandoned" name={t('analytics.kpi.unansweredCalls', 'Unanswered')} stackId="o" fill="var(--accent-danger)" radius={top} {...seg} />
                 </BarChart>
               </ResponsiveContainer>
-            </div>
+            </div>}
+              rows={byDay}
+              rowKey={(r) => String(r.date)}
+              columns={seriesColumns<(typeof byDay)[number]>({ key: 'date', header: t('fields.date', 'Date') }, [{ key: 'answered', header: t('metrics.answered'), value: (r) => r.answered }, { key: 'abandoned', header: t('analytics.kpi.unansweredCalls', 'Unanswered'), value: (r) => r.abandoned }])}
+            />
           </Card>
         </div>
       )}
-
+      </>
+    ),
+    byDid: (
+      <>
+      {didRows.length > 0 && (
+        <Card icon={PhoneIncoming}
+              title={chartTitle(t('analytics.overview.byDid', 'Inbound calls by DID'),
+                kpiTip(t, 'analytics.tip.overview.byDid', t('analytics.overview.byDid', 'Inbound calls by DID'), undefined,
+                  { text: 'Inbound calls per number the caller dialled, with the inbound route name the PBX gives it: which lines bring the calls.' }))}
+              description={period}>
+          <ChartOrTable
+            id="overview.byDid"
+            label={t('analytics.overview.byDid', 'Inbound calls by DID')}
+            chart={
+              <div className="an-chart-wrap" dir="ltr">
+                <ResponsiveContainer width="100%" height={Math.max(120, 32 + didRows.length * 32)}>
+                  <BarChart data={didRows} layout="vertical" margin={{ top: 4, right: 24, bottom: 0, left: 8 }}>
+                    <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" horizontal={false} />
+                    <XAxis type="number" tick={axisTick} axisLine={false} tickLine={false} allowDecimals={false} />
+                    <YAxis type="category" dataKey="label" tick={axisTick} width={180} axisLine={false} tickLine={false} />
+                    <ChartTooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--bg-tertiary)' }} />
+                    <Legend wrapperStyle={{ fontSize: 'var(--text-xs)', paddingTop: 8 }} iconType="circle" iconSize={8} />
+                    <Bar dataKey="answered" name={t('metrics.answered')} stackId="did" fill="var(--chart-inbound)" barSize={16} />
+                    <Bar dataKey="unanswered" name={t('analytics.kpi.unansweredCalls', 'Unanswered')} stackId="did" fill="var(--accent-danger)" radius={[0, 4, 4, 0]} barSize={16} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            }
+            rows={didRows}
+            rowKey={(r) => r.did}
+            columns={seriesColumns<(typeof didRows)[number]>({ key: 'label', header: t('analytics.overview.did', 'DID') }, [
+              { key: 'calls', header: t('analytics.queues.total'), value: (r) => r.calls },
+              { key: 'answered', header: t('metrics.answered'), value: (r) => r.answered },
+              { key: 'unanswered', header: t('analytics.kpi.unansweredCalls', 'Unanswered'), value: (r) => r.unanswered },
+            ])}
+          />
+        </Card>
+      )}
+      </>
+    ),
+    byHour: (
+      <>
       {hasHours && (
         <Card icon={Clock}
               title={chartTitle(t('analytics.overview.byHour', 'Calls by hour of day'),
                 kpiTip(t, 'analytics.tip.overview.byHour', t('analytics.overview.byHour', 'Calls by hour of day'), undefined,
                   { text: 'Every call in the period by the hour it started, inbound, outbound and internal: the busiest hours of the day.' }))}
               description={period}>
-          <div className="an-chart-wrap" dir="ltr">
+          <ChartOrTable
+              id="overview.byHour"
+              label={t('analytics.overview.byHour', 'Calls by hour of day')}
+              chart={<div className="an-chart-wrap" dir="ltr">
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={byHour} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
@@ -290,12 +373,34 @@ export function AnalyticsOverview({ dateRange }: Props) {
                 <ChartTooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--bg-tertiary)' }} />
                 <Legend wrapperStyle={{ fontSize: 'var(--text-xs)', paddingTop: 8 }} iconType="circle" iconSize={8} />
                 <Bar dataKey="inbound" name={inbound} stackId="h" fill="var(--chart-inbound)" {...seg} />
-                <Bar dataKey="outbound" name={outbound} stackId="h" fill="var(--chart-outbound)" {...seg} />
-                <Bar dataKey="internal" name={internal} stackId="h" fill="var(--text-muted)" radius={top} {...seg} />
+                <Bar dataKey="outbound" name={outbound} stackId="h" fill="var(--chart-outbound)" radius={countInternal ? undefined : top} {...seg} />
+                {countInternal && <Bar dataKey="internal" name={internal} stackId="h" fill="var(--text-muted)" radius={top} {...seg} />}
               </BarChart>
             </ResponsiveContainer>
-          </div>
+          </div>}
+              rows={byHour}
+              rowKey={(r) => String(r.label)}
+              columns={seriesColumns<(typeof byHour)[number]>({ key: 'label', header: t('fields.hour', 'Hour') }, [{ key: 'inbound', header: inbound, value: (r) => r.inbound }, { key: 'outbound', header: outbound, value: (r) => r.outbound }, ...(countInternal ? [{ key: 'internal', header: internal, value: (r: (typeof byHour)[number]) => r.internal }] : [])])}
+            />
         </Card>
+      )}
+      </>
+    ),
+  };
+
+  return (
+    <div className="u-col u-gap-4">
+      <div className="an-export-row">
+        <AnalyticsExportButton report="overview" dateRange={dateRange}
+          title={t('analytics.export.overviewTitle', 'The period’s figures as a CSV file')} />
+        <AnalyticsExportButton report="trend" dateRange={dateRange}
+          label={t('analytics.export.trendCsv', 'Daily CSV')}
+          title={t('analytics.export.trendTitle', 'Calls per day as a CSV file')} />
+      </div>
+      {layout.order.map((id) => <Fragment key={id}>{sections[id]}</Fragment>)}
+      {layout.order.length === 0 && (
+        <EmptyState icon={SlidersHorizontal} title={t('analytics.layout.allHidden', 'Everything on this page is hidden')}
+                    description={t('analytics.layout.allHiddenHint', 'Use Customize, above, to show sections again.')} />
       )}
     </div>
   );

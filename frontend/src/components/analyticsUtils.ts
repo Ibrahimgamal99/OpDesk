@@ -33,6 +33,12 @@ export function todayStr(offsetDays = 0): string {
   return toISO(d);
 }
 
+/** A YYYY-MM-DD date moved by `days` (local calendar days). */
+export function addDays(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return toISO(new Date(y, m - 1, d + days));
+}
+
 export function quickRanges(): Record<QuickSelect, DateRange> {
   const now = new Date();
   const today = toISO(now);
@@ -279,3 +285,31 @@ export function useAnalyticsFetch<T>(
 
   return { data, loading, error };
 }
+
+/** Cached for the page's life: GET /api/analytics/display-settings, asked once. */
+let countInternalPromise: Promise<boolean> | null = null;
+
+/**
+ * Settings -> Analytics "Count internal calls". Off, the reports leave extension-to-extension
+ * calls out, so the screens hide their Internal series and columns too. True while unknown.
+ */
+export function useCountInternal(): boolean {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    if (!countInternalPromise) {
+      countInternalPromise = analyticsGet<{ count_internal_calls?: boolean }>('/api/analytics/display-settings')
+        .then((d) => d.count_internal_calls !== false)
+        .catch(() => { countInternalPromise = null; return true; });
+    }
+    let live = true;
+    countInternalPromise.then((v) => { if (live) setOn(v); });
+    return () => { live = false; };
+  }, []);
+  return on;
+}
+
+/** Forget the cached setting (Settings saved a new value). */
+export function resetCountInternal(): void {
+  countInternalPromise = null;
+}
+

@@ -18,6 +18,8 @@ jest.mock('../src/services/analytics', () => {
     getSlaThresholds: jest.fn(async () => ({ '800': 20 })),
     getSlaDefaultSecs: jest.fn(async () => 20),
     getFcrSettings: jest.fn(async () => ({ window_days: 7, short_abandon_secs: 5, callback_window_hours: 24 })),
+    countInternalCalls: jest.fn(async () => true),
+    COUNT_INTERNAL_SETTING: 'COUNT_INTERNAL_CALLS',
     saveSlaThresholds: jest.fn(async () => true),
     saveFcrSettings: jest.fn(async () => true),
     computeExecutiveKpis: jest.fn(),
@@ -386,7 +388,15 @@ describe('settings', () => {
   test('read', async () => {
     expect(await ctl.getAnalyticsSettings(req(ADMIN))).toEqual({
       sla_thresholds: { '800': 20 }, sla_default_secs: 20, fcr_window_days: 7, short_abandon_secs: 5, callback_window_hours: 24,
+      count_internal_calls: true,
     });
+  });
+
+  test('save: count_internal_calls is a boolean setting', async () => {
+    (dbm.setSetting as jest.Mock).mockResolvedValue(true);
+    expect(await ctl.saveAnalyticsSettings(req(ADMIN, {}, { body: { count_internal_calls: false } }))).toEqual({ ok: true });
+    expect(dbm.setSetting).toHaveBeenCalledWith('COUNT_INTERNAL_CALLS', '0');
+    await expect(ctl.saveAnalyticsSettings(req(ADMIN, {}, { body: { count_internal_calls: 'no' } }))).rejects.toMatchObject({ status: 400 });
   });
 
   test('save: thresholds, default and the FCR row (missing fields keep their value)', async () => {
@@ -437,5 +447,24 @@ describe('settings', () => {
 
   test('a non-object body is a 400', async () => {
     await expect(ctl.saveAnalyticsSettings(req(ADMIN, {}, { body: [1] }))).rejects.toMatchObject({ name: 'RequestValidationError' });
+  });
+});
+
+describe('My Performance', () => {
+  test('an agent reads their own row; the scope is their extension, never a parameter', async () => {
+    a('computeAgentPerformance').mockResolvedValue([{ agent_extension: '201', answered_calls: 4 }]);
+    const out = await ctl.analyticsMyPerformance(req(AGENT, { agent: '999' }));
+    expect(out).toEqual({ extension: '201', row: { agent_extension: '201', answered_calls: 4 } });
+    expect(a('computeAgentPerformance').mock.calls.at(-1)![2]).toEqual({ allowedAgents: ['201'] });
+  });
+
+  test('my calls are the caller own extension', async () => {
+    a('computeAgentCalls').mockResolvedValue({ calls: [] });
+    await ctl.analyticsMyCalls(req(AGENT, { agent: '999', direction: 'in' }));
+    expect(a('computeAgentCalls').mock.calls.at(-1)![0]).toBe('201');
+  });
+
+  test('an account with no extension gets a 400', async () => {
+    await expect(ctl.analyticsMyPerformance(req(ADMIN))).rejects.toMatchObject({ status: 400 });
   });
 });

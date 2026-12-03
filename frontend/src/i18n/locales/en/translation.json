@@ -35,7 +35,8 @@
       "work": "Work"
     },
     "main": "Main navigation",
-    "teams": "Teams"
+    "teams": "Teams",
+    "myPerformance": "My Performance"
   },
   "header": {
     "softphoneRegistered": "Softphone (registered)",
@@ -1151,7 +1152,10 @@
     "allStatuses": "All statuses",
     "inCall": "In call",
     "latency": "Latency",
-    "account": "Account"
+    "account": "Account",
+    "chart": "Chart",
+    "table": "Table",
+    "viewAs": "Show {{name}} as"
   },
   "analytics": {
     "subtitle": "Call center performance metrics",
@@ -1212,7 +1216,8 @@
       "offered": "Offered",
       "detailTitle": "Queue detail",
       "allQueues": "All queues",
-      "waitTitle": "How long callers waited"
+      "waitTitle": "How long callers waited",
+      "waited": "Waited"
     },
     "agents": {
       "rank": "#",
@@ -1220,7 +1225,12 @@
       "trend7d": "7d trend",
       "agents": "agents",
       "compareTitle": "Compare agents",
-      "compareBy": "Compare by"
+      "compareBy": "Compare by",
+      "missed": "Missed",
+      "missedNotRatedTip": "Left out of the answer rate",
+      "missedBusy": "{{n}} on another call",
+      "missedShort_one": "{{n}} short ring",
+      "missedShort_other": "{{n}} short rings"
     },
     "drilldown": {
       "title": "Drilldown explorer",
@@ -1260,7 +1270,10 @@
       "saved": "Saved!",
       "saveFailed": "Failed to save",
       "unitDays": "days",
-      "unitSeconds": "seconds"
+      "unitSeconds": "seconds",
+      "countingTitle": "What the reports count",
+      "countInternal": "Count internal calls",
+      "countInternalHint": "Calls between extensions. Off: they leave every report and chart, and the Internal figures are hidden. Call History still lists them."
     },
     "directions": {},
     "overview": {
@@ -1269,7 +1282,9 @@
       "queueService": "Queue service",
       "viaQueue": "Queue",
       "direct": "Direct",
-      "byHour": "Calls by hour of day"
+      "byHour": "Calls by hour of day",
+      "byDid": "Inbound calls by DID",
+      "did": "DID"
     },
     "tip": {
       "agents": {
@@ -1300,6 +1315,9 @@
         "slaContribution": {
           "text": "How often this agent picked up queue calls in time. Blank if they take no queue calls.",
           "formula": "answered in time ÷ queue calls answered"
+        },
+        "missed": {
+          "text": "Inbound calls that rang this agent and were not answered. A ring while they were already on another call, or one shorter than the Short-abandon setting, is still listed here but left out of the answer rate."
         }
       },
       "kpi": {
@@ -1328,6 +1346,9 @@
         },
         "byHour": {
           "text": "Every call in the period by the hour it started — inbound, outbound and internal: the busiest hours of the day."
+        },
+        "byDid": {
+          "text": "Inbound calls per number the caller dialled, with the inbound route name the PBX gives it: which lines bring the calls."
         }
       },
       "queues": {
@@ -1384,6 +1405,39 @@
       "takenBy": "Taken by {{id}}",
       "callCount_one": "{{count}} call",
       "callCount_other": "{{count}} calls"
+    },
+    "explore": {
+      "show": "Show these calls"
+    },
+    "my": {
+      "split": "{{in}} in · {{out}} out",
+      "notRated": "{{n}} not counted in your answer rate (on another call or a short ring)",
+      "trend": "Answered calls, last 7 days",
+      "calls": "My calls"
+    },
+    "layout": {
+      "button": "Customize",
+      "title": "Customize this page",
+      "intro": "Pick what this page shows and in what order. The figures themselves do not change.",
+      "saveFor": "Save for",
+      "forMe": "Just me",
+      "forEveryone": "Everyone (default)",
+      "forGroup": "Group: {{name}}",
+      "saved": "Layout saved.",
+      "reset": "Saved layout removed.",
+      "resetButton": "Reset",
+      "loadFailed": "Could not read the layouts.",
+      "saveFailed": "Could not save the layout.",
+      "items": {
+        "summary": "Headline figures",
+        "directions": "Inbound and outbound",
+        "dailyCharts": "Calls per day (by direction, inbound outcomes)",
+        "queueCards": "One card per queue",
+        "queueCompare": "Queues side by side",
+        "trend": "7-day trend"
+      },
+      "allHidden": "Everything on this page is hidden",
+      "allHiddenHint": "Use Customize, above, to show sections again."
     }
   },
   "agent": {
@@ -1948,7 +2002,9 @@
     "password": "Password",
     "fullName": "Full name",
     "role": "Role",
-    "phoneNumber": "Phone number"
+    "phoneNumber": "Phone number",
+    "date": "Date",
+    "hour": "Hour"
   },
   "direction": {
     "inbound": "Inbound",

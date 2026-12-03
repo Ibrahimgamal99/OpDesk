@@ -67,10 +67,14 @@ export interface StatCardProps {
   tone?: Tone;
   /** Colours only the icon tile, e.g. to match a chart series the card stands for. */
   iconTone?: Tone | 'muted';
+  /** Opens the calls behind the figure (Analytics drilldown). The figure becomes a button. */
+  onClick?: () => void;
+  /** Names that button for assistive tech: "Show these calls". */
+  clickLabel?: string;
 }
 
 /** One headline figure, as a dcard: icon and title, the figure, then its sub-line. */
-export function StatCard({ icon, label, value, tip, desc, delta, good, tone = '', iconTone = '' }: StatCardProps) {
+export function StatCard({ icon, label, value, tip, desc, delta, good, tone = '', iconTone = '', onClick, clickLabel }: StatCardProps) {
   return (
     <section className={`dcard dcard--stat${tone ? ` ${tone}` : ''}`} aria-label={label}>
       <header className="dcard-head">
@@ -78,7 +82,14 @@ export function StatCard({ icon, label, value, tip, desc, delta, good, tone = ''
         <h3 className="dcard-title">{label}</h3>
         {tip && <Tooltip {...tip} label={label} />}
       </header>
-      <div className="dcard-stat-value">{value}</div>
+      {onClick ? (
+        <button type="button" className="dcard-stat-value dcard-link" onClick={onClick}
+                title={clickLabel} aria-label={clickLabel ? `${label}: ${value}. ${clickLabel}` : undefined}>
+          {value}
+        </button>
+      ) : (
+        <div className="dcard-stat-value">{value}</div>
+      )}
       {delta !== null && delta !== undefined && <Delta delta={delta} good={good} />}
       {desc && <div className="dcard-stat-desc">{desc}</div>}
     </section>
@@ -104,6 +115,9 @@ export interface FigureCardProps {
   metrics: Metric[];
   /** A text flag beside the title, e.g. "Below SLA target". */
   badge?: React.ReactNode;
+  /** Opens the calls behind the period figure (Analytics drilldown). */
+  onPeriodClick?: () => void;
+  periodClickLabel?: string;
 }
 
 /**
@@ -112,6 +126,7 @@ export interface FigureCardProps {
  */
 export function FigureCard({
   icon, title, tip, live, liveParts = [], periodLabel, period, periodDelta, periodParts = [], metrics, badge,
+  onPeriodClick, periodClickLabel,
 }: FigureCardProps) {
   const { t } = useTranslation();
   return (
@@ -139,7 +154,14 @@ export function FigureCard({
       <div className="dcard-block">
         <div className="dcard-line">
           <span className="dcard-kicker"><CalendarDays size={12} />{periodLabel}</span>
-          <span className="dcard-value">{period === null ? '—' : period.toLocaleString()}</span>
+          {onPeriodClick && period !== null ? (
+            <button type="button" className="dcard-value dcard-link" onClick={onPeriodClick}
+                    title={periodClickLabel} aria-label={periodClickLabel ? `${title}: ${period.toLocaleString()}. ${periodClickLabel}` : undefined}>
+              {period.toLocaleString()}
+            </button>
+          ) : (
+            <span className="dcard-value">{period === null ? '—' : period.toLocaleString()}</span>
+          )}
         </div>
         {period !== null && periodDelta !== undefined && periodDelta !== null && <Delta delta={periodDelta} />}
         {period !== null && <Parts parts={periodParts} />}

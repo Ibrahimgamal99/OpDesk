@@ -32,19 +32,27 @@ function DirectionBadge({ direction }: { direction?: string }) {
   return direction ? <Badge tone="info">{direction}</Badge> : <>—</>;
 }
 
-interface Props { dateRange: DateRange }
+/** Filters another screen opens the drilldown with (a clicked figure's calls). */
+export interface ExploreFilter {
+  direction?: string;
+  disposition?: string;
+  queue?: string;
+  agent?: string;
+}
 
-export function AnalyticsDrilldown({ dateRange }: Props) {
+interface Props { dateRange: DateRange; initial?: ExploreFilter }
+
+export function AnalyticsDrilldown({ dateRange, initial }: Props) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState<'csv' | 'xlsx' | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
   // Filters
-  const [queue, setQueue] = useState('');
-  const [agent, setAgent] = useState('');
-  const [direction, setDirection] = useState('');
-  const [disposition, setDisposition] = useState('');
+  const [queue, setQueue] = useState(initial?.queue ?? '');
+  const [agent, setAgent] = useState(initial?.agent ?? '');
+  const [direction, setDirection] = useState(initial?.direction ?? '');
+  const [disposition, setDisposition] = useState(initial?.disposition ?? '');
 
   const hasFilters = !!(queue || agent || direction || disposition);
 
