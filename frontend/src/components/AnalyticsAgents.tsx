@@ -1,7 +1,6 @@
 import { Fragment, useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLayout } from '../lib/analyticsLayout';
 import {
   LineChart, Line, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, LabelList,
 } from 'recharts';
@@ -19,6 +18,11 @@ import { ChartOrTable, seriesColumns } from './ChartOrTable';
 type SortKey = 'rank' | 'agent_name' | 'total_calls' | 'answered_calls' | 'inbound_calls' | 'outbound_calls'
   | 'internal_calls' | 'missed_calls' | 'aht_secs' | 'sla_contribution_pct';
 type SortDir = 'asc' | 'desc';
+
+const AGENT_COLUMNS = [
+  'total_calls', 'answered_calls', 'inbound_calls', 'outbound_calls', 'internal_calls',
+  'missed_calls', 'aht_secs', 'sla_contribution_pct', 'trend',
+];
 
 function sortRows(rows: AgentKPIRow[], key: SortKey, dir: SortDir): AgentKPIRow[] {
   return [...rows].sort((a, b) => {
@@ -84,7 +88,6 @@ interface Props { dateRange: DateRange }
 export function AnalyticsAgents({ dateRange }: Props) {
   const { t } = useTranslation();
   const countInternal = useCountInternal();
-  const layout = useLayout('agents');
   const [sortKey, setSortKey] = useState<SortKey>('rank');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [compareBy, setCompareBy] = useState<CompareKey>('answered');
@@ -143,9 +146,9 @@ export function AnalyticsAgents({ dateRange }: Props) {
       tip: { text: 'How often this agent picked up queue calls in time. Blank if they take no queue calls.', formula: 'answered in time ÷ queue calls answered' } },
   ];
 
-  // The data columns in the order this person's layout gives (Internal only while internal
-  // calls are counted); rank and agent always lead.
-  const dataKeys = layout.order.filter((k) => k !== 'internal_calls' || countInternal);
+  // The data columns, in table order (Internal only while internal calls are counted); rank
+  // and agent always lead.
+  const dataKeys = AGENT_COLUMNS.filter((k) => k !== 'internal_calls' || countInternal);
   const headColumns = [
     ...columns.filter((c) => c.key === 'rank' || c.key === 'agent_name'),
     ...dataKeys.map((k) => columns.find((c) => c.key === k) ?? { key: k as SortKey, label: '' }),

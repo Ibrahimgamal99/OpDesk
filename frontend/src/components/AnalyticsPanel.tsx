@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BarChart3, LayoutDashboard, Users, ListFilter, Layers, SlidersHorizontal, UserCheck } from 'lucide-react';
+import { BarChart3, LayoutDashboard, Users, ListFilter, Layers, UserCheck } from 'lucide-react';
 import { Page, Tabs } from './ui';
 import '../styles/analytics.css';
 import { AnalyticsOverview } from './AnalyticsOverview';
@@ -10,8 +10,6 @@ import { AnalyticsAgents } from './AnalyticsAgents';
 import { AdherenceTypeFilterDropdown, AnalyticsAdherence, type AdherenceTypeFilter } from './AnalyticsAdherence';
 import { AnalyticsDrilldown, type ExploreFilter } from './AnalyticsDrilldown';
 import { PageRange } from './PageRange';
-import { LayoutCustomizer } from './LayoutCustomizer';
-import type { LayoutPage } from '../lib/analyticsLayout';
 import { AnalyticsMyPerformance } from './AnalyticsMyPerformance';
 import { getUser } from '../auth';
 import { type DateRange } from './analyticsUtils';
@@ -49,7 +47,6 @@ function TeamAnalytics({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
   const [adherenceType, setAdherenceType] = useState<AdherenceTypeFilter>('all');
   // A clicked figure opens the drilldown on the calls behind it; the counter remounts the
   // drilldown so each click starts from that figure's filters.
-  const [customizing, setCustomizing] = useState<LayoutPage | null>(null);
   const [explore, setExplore] = useState<{ filter: ExploreFilter; n: number }>({ filter: {}, n: 0 });
   // A figure anywhere in the app links here (lib/callExplore): /analytics?tab=drilldown&status=..
   // opens the drilldown on those calls, in the figure's own period when it names one. The
@@ -94,13 +91,6 @@ function TeamAnalytics({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
       scope={
         <>
           {tab === 'adherence' && <AdherenceTypeFilterDropdown value={adherenceType} onChange={setAdherenceType} />}
-          {(tab === 'overview' || tab === 'queues' || tab === 'agents') && (
-            <button type="button" className="btn btn-sm" onClick={() => setCustomizing(tab)}
-                    title={t('analytics.layout.title', 'Customize this page')}>
-              <SlidersHorizontal size={14} />
-              {t('analytics.layout.button', 'Customize')}
-            </button>
-          )}
           <PageRange value={dateRange} onChange={onDateRangeChange} />
         </>
       }
@@ -111,7 +101,6 @@ function TeamAnalytics({ dateRange, onDateRangeChange }: AnalyticsPanelProps) {
       {tab === 'agents'    && <AnalyticsAgents    dateRange={dateRange} />}
       {tab === 'adherence' && <AnalyticsAdherence dateRange={dateRange} typeFilter={adherenceType} />}
       {tab === 'drilldown' && <AnalyticsDrilldown key={explore.n} dateRange={dateRange} initial={explore.filter} />}
-      {customizing && <LayoutCustomizer page={customizing} onClose={() => setCustomizing(null)} />}
     </Page>
   );
 }

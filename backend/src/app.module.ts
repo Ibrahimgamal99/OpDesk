@@ -34,7 +34,6 @@ import { CrmController } from './api/routes/crm.controller';
 import { CallHistoryController } from './api/routes/call-history.controller';
 import { SettingsController } from './api/routes/settings.controller';
 import { AnalyticsController } from './api/routes/analytics.controller';
-import { AnalyticsLayoutController } from './api/routes/analytics-layout.controller';
 import { FirewallController } from './api/routes/firewall.controller';
 import { shutdown, startup } from './core/lifespan';
 
@@ -71,7 +70,6 @@ export const CONTROLLERS = [
   CallHistoryController,
   SettingsController, // after Softphone/Users/Groups/Agents/Live/Pbx: its /api/settings/:key would shadow /api/settings/users|agents|groups|queues
   AnalyticsController,
-  AnalyticsLayoutController,
   FirewallController,
   SystemController,
   SpaController, // last: the GET catch-all

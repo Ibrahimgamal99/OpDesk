@@ -1444,30 +1444,6 @@
       "trend": "Answered calls, last 7 days",
       "calls": "My calls"
     },
-    "layout": {
-      "button": "Customize",
-      "title": "Customize this page",
-      "intro": "Pick what this page shows and in what order. The figures themselves do not change.",
-      "saveFor": "Save for",
-      "forMe": "Just me",
-      "forEveryone": "Everyone (default)",
-      "forGroup": "Group: {{name}}",
-      "saved": "Layout saved.",
-      "reset": "Saved layout removed.",
-      "resetButton": "Reset",
-      "loadFailed": "Could not read the layouts.",
-      "saveFailed": "Could not save the layout.",
-      "items": {
-        "summary": "Headline figures",
-        "directions": "Inbound and outbound",
-        "dailyCharts": "Calls per day (by direction, inbound outcomes)",
-        "queueCards": "One card per queue",
-        "queueCompare": "Queues side by side",
-        "trend": "7-day trend"
-      },
-      "allHidden": "Everything on this page is hidden",
-      "allHiddenHint": "Use Customize, above, to show sections again."
-    },
     "endedBy": {
       "agent": "Agent",
       "customer": "Customer",

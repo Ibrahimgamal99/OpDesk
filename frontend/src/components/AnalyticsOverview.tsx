@@ -2,23 +2,25 @@ import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import { Fragment, useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLayout } from '../lib/analyticsLayout';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip, CartesianGrid, Legend, ResponsiveContainer,
 } from 'recharts';
 import {
-  BarChart3, Gauge, Headset, Hourglass, PhoneCall, PhoneMissed, PhoneOff, RefreshCcw, SlidersHorizontal, Undo2,
+  BarChart3, Gauge, Headset, Hourglass, PhoneCall, PhoneMissed, PhoneOff, RefreshCcw, Undo2,
 } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import type { DidVolume, ExecutiveKPIResponse, HourVolume, VolumeTrendPoint, WeekHourMatrices } from '../types';
 import { StatusMixCard, WeekHeatmap, WhoEndedCard } from './OverviewCallSections';
 
 type TrafficView = 'volume' | 'outcomes' | 'hourly' | 'heatmap' | 'did';
+
+/** The Overview's sections, top to bottom. */
+const OVERVIEW_SECTIONS = ['summary', 'directions', 'queueService', 'traffic', 'statusMix', 'whoEnded'];
 import {
   fmtSecs, fmtPct, buildDateParams, analyticsGet, useAnalyticsFetch, useCountInternal, kpiTip, metricTips, rangeLabel,
   slaVerdict, abandonVerdict, fcrVerdict, perPersonRateVerdict,
 } from './analyticsUtils';
-import { Alert, Card, EmptyState, Tooltip } from './ui';
+import { Alert, Card, Tooltip } from './ui';
 import { StatCard, StatRow, VERDICT_TONE, type StatCardProps } from './FigureCards';
 import { DirectionCards, SummaryStats, figuresFromKpis } from './DirectionCards';
 import { useOpenCalls, type CallFilter } from '../lib/callExplore';
@@ -45,7 +47,6 @@ interface Props { dateRange: DateRange }
 export function AnalyticsOverview({ dateRange }: Props) {
   const { t } = useTranslation();
   const countInternal = useCountInternal();
-  const layout = useLayout('overview');
   const [trafficView, setTrafficViewState] = useState<TrafficView>(() => {
     try { return (localStorage.getItem('opdesk.overview.traffic') as TrafficView) || 'volume'; } catch { return 'volume'; }
   });
@@ -260,7 +261,7 @@ export function AnalyticsOverview({ dateRange }: Props) {
   ];
   const traffic: TrafficView | null = trafficViews.some((v) => v.value === trafficView) ? trafficView : (trafficViews[0]?.value ?? null);
 
-  // The sections in the order this person's layout gives; a hidden one is skipped.
+  // The sections, rendered in OVERVIEW_SECTIONS order.
   const sections: Record<string, React.ReactNode> = {
     summary: (
       <>
@@ -401,11 +402,7 @@ export function AnalyticsOverview({ dateRange }: Props) {
           label={t('analytics.export.trendCsv', 'Daily CSV')}
           title={t('analytics.export.trendTitle', 'Calls per day as a CSV file')} />
       </div>
-      {layout.order.map((id) => <Fragment key={id}>{sections[id]}</Fragment>)}
-      {layout.order.length === 0 && (
-        <EmptyState icon={SlidersHorizontal} title={t('analytics.layout.allHidden', 'Everything on this page is hidden')}
-                    description={t('analytics.layout.allHiddenHint', 'Use Customize, above, to show sections again.')} />
-      )}
+      {OVERVIEW_SECTIONS.map((id) => <Fragment key={id}>{sections[id]}</Fragment>)}
     </div>
   );
 }
