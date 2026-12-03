@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts';
 import { ListChecks, PhoneOff } from 'lucide-react';
 import type { CallMixResponse, EndedByCounts, WeekHourMatrices } from '../types';
-import { Card, SegmentedBar, Tooltip } from './ui';
+import { Card, SegmentedBar, Tooltip, ButtonGroup } from './ui';
 import { ChartOrTable, seriesColumns } from './ChartOrTable';
 import { callStatusColor, callStatusLabel } from './callStatus';
 import { analyticsGet, buildDateParams, kpiTip, useAnalyticsFetch, type DateRange } from './analyticsUtils';
@@ -60,17 +60,20 @@ export function WeekHeatmap({ weekHour }: { weekHour: WeekHourMatrices | null })
   const days = Array.from({ length: 7 }, (_, d) => new Date(2024, 0, 1 + d).toLocaleDateString(i18n.language, { weekday: 'short' }));
   const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
   const unanswered = build((d, h) => cell(weekHour.inbound, d, h) - cell(weekHour.inbound_answered, d, h));
-  const opt = (v: HeatView, label: string) => (
-    <button key={v} type="button" className={`btn btn-sm${view === v ? ' is-selected' : ''}`} aria-pressed={view === v} onClick={() => setView(v)}>{label}</button>
-  );
   return (
     <div className="u-col u-gap-3">
-      <div className="ui-segmented an-heat-switch" role="group" aria-label={t('analytics.overview.viewHeatmap', 'Week heatmap')}>
-        {opt('all', t('analytics.overview.heatAll', 'All calls'))}
-        {opt('inbound', t('direction.inbound', 'Inbound'))}
-        {opt('unanswered', t('analytics.overview.heatUnanswered', 'Unanswered'))}
-        {opt('outbound', t('direction.outbound', 'Outbound'))}
-      </div>
+      <ButtonGroup<HeatView>
+        className="an-heat-switch"
+        value={view}
+        onChange={setView}
+        ariaLabel={t('analytics.overview.viewHeatmap', 'Week heatmap')}
+        options={[
+          { value: 'all', label: t('analytics.overview.heatAll', 'All calls') },
+          { value: 'inbound', label: t('direction.inbound', 'Inbound') },
+          { value: 'unanswered', label: t('analytics.overview.heatUnanswered', 'Unanswered') },
+          { value: 'outbound', label: t('direction.outbound', 'Outbound') },
+        ]}
+      />
       <Heatmap
         data={{ matrix, abandoned_matrix: unanswered, labels: { days, hours } }}
         cellTip={(day, hour, count, missed) => t('analytics.overview.heatCell', { day, hour, count, missed, defaultValue: '{{day}} {{hour}}: {{count}} calls ({{missed}} inbound unanswered)' })}

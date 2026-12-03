@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
 import { BarChart3, Table2 } from 'lucide-react';
-import { Table, type Column } from './ui';
+import { Table, type Column, ButtonGroup } from './ui';
 
 /**
  * A chart that can be read as a table: one Chart | Table switch for every analytics chart.
@@ -45,19 +45,19 @@ export function ChartOrTable<T>({ label, id, chart, columns, rows, rowKey, title
     setViewState(v);
     try { localStorage.setItem(key, v); } catch { /* remembered for this screen only */ }
   };
-  const option = (v: View, text: string, icon: React.ReactNode) => (
-    <button type="button" className={`btn btn-sm${view === v ? ' is-selected' : ''}`} aria-pressed={view === v} onClick={() => setView(v)}>
-      {icon}{text}
-    </button>
-  );
   return (
     <div className="u-col u-gap-2">
       <div className="u-row u-between u-gap-2">
         {title ?? <span />}
-        <div className="ui-segmented" role="group" aria-label={t('common.viewAs', { name: label, defaultValue: 'Show {{name}} as' })}>
-          {option('chart', t('common.chart', 'Chart'), <BarChart3 size={13} />)}
-          {option('table', t('common.table', 'Table'), <Table2 size={13} />)}
-        </div>
+        <ButtonGroup<View>
+          value={view}
+          onChange={setView}
+          ariaLabel={t('common.viewAs', { name: label, defaultValue: 'Show {{name}} as' })}
+          options={[
+            { value: 'chart', label: t('common.chart', 'Chart'), icon: <BarChart3 size={13} /> },
+            { value: 'table', label: t('common.table', 'Table'), icon: <Table2 size={13} /> },
+          ]}
+        />
       </div>
       {view === 'chart' ? chart : <Table columns={columns} rows={rows} rowKey={rowKey} caption={label} framed stickyHeader />}
     </div>

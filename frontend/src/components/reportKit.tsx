@@ -1,12 +1,10 @@
 import { useMemo, useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, FileSpreadsheet, Loader2, Printer } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import { analyticsGet, buildDateParams, kpiTip, useAnalyticsFetch } from './analyticsUtils';
 import { Badge, Tooltip, type Column } from './ui';
-import { downloadWithAuth } from '../lib/download';
-import { messageOf } from '../lib/api';
+import { ExportButtons, type ExportFormat } from './ExportButtons';
 import { useOpenCalls, type CallFilter } from '../lib/callExplore';
 
 /**
@@ -30,39 +28,13 @@ export function useReport<T>(key: string, dateRange: DateRange, extra: Record<st
 export function ReportExport({ report, dateRange, params }: {
   report: string; dateRange: DateRange; params?: Record<string, string | null | undefined>;
 }) {
-  const { t } = useTranslation();
-  const [busy, setBusy] = useState<'csv' | 'xlsx' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const run = async (format: 'csv' | 'xlsx') => {
-    setBusy(format);
-    setError(null);
-    try {
-      const qs = buildDateParams(dateRange.from, dateRange.to);
-      qs.set('format', format);
-      for (const [k, v] of Object.entries(params ?? {})) if (v) qs.set(k, v);
-      await downloadWithAuth(`/api/reports/${report}/export?${qs}`, `${report}_${dateRange.from}_${dateRange.to}.${format}`);
-    } catch (e) {
-      setError(messageOf(e, t('analytics.export.failed', 'The download failed. Please try again.')));
-    } finally {
-      setBusy(null);
-    }
+  const url = (format: ExportFormat) => {
+    const qs = buildDateParams(dateRange.from, dateRange.to);
+    qs.set('format', format);
+    for (const [k, v] of Object.entries(params ?? {})) if (v) qs.set(k, v);
+    return `/api/reports/${report}/export?${qs}`;
   };
-  const btn = (format: 'csv' | 'xlsx', icon: React.ReactNode, label: string) => (
-    <button type="button" className="btn btn-ghost btn-sm" onClick={() => run(format)} disabled={busy !== null} aria-busy={busy === format}>
-      {busy === format ? <Loader2 size={14} className="spinner" /> : icon}
-      {label}
-    </button>
-  );
-  return (
-    <span className="an-export an-export-group u-no-print">
-      {btn('csv', <Download size={14} />, 'CSV')}
-      {btn('xlsx', <FileSpreadsheet size={14} />, t('analytics.export.excel', 'Excel'))}
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.print()} title={t('analytics.export.pdfTitle', 'Print this page or save it as a PDF')}>
-        <Printer size={14} />PDF
-      </button>
-      {error && <span role="alert" className="an-export-error">{error}</span>}
-    </span>
-  );
+  return <ExportButtons href={url} filename={(f) => `${report}_${dateRange.from}_${dateRange.to}.${f}`} print />;
 }
 
 export type PersonKind = 'agent' | 'extension';
@@ -138,20 +110,6 @@ export function useSorted<T>(rows: T[], columns: SortableColumn<T>[], initial: {
   });
   const cols = columns.map((c) => ({ ...c, sortable: !!c.sortValue }));
   return { rows: sorted, sort, onSort, columns: cols };
-}
-
-/** A small segmented switch, as the chart/table and traffic views use. */
-export function Segmented<V extends string>({ value, options, onChange, label }: {
-  value: V; options: { value: V; label: string }[]; onChange: (v: V) => void; label: string;
-}) {
-  return (
-    <div className="ui-segmented" role="group" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.value} type="button" className={`btn btn-sm${value === o.value ? ' is-selected' : ''}`}
-                aria-pressed={value === o.value} onClick={() => onChange(o.value)}>{o.label}</button>
-      ))}
-    </div>
-  );
 }
 
 /** A name with its extension under it; the number alone when there is no name. */

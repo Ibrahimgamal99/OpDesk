@@ -20,8 +20,8 @@ export interface RowHintProps {
  */
 export function RowHint({ icon, children, title }: RowHintProps) {
   return (
-    <div className="u-text-xs u-nowrap" style={{ color: 'var(--text-muted)', marginTop: 3 }} title={title}>
-      <span style={{ verticalAlign: -1, marginRight: 3, display: 'inline-flex' }}>{icon}</span>
+    <div className="ui-row-hint" title={title}>
+      <span className="ui-row-hint-icon">{icon}</span>
       {children}
     </div>
   );

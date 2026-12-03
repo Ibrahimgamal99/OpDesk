@@ -1,8 +1,8 @@
 /**
- * services/reports and services/report-schedules: the counting rules of the People table,
+ * services/reports and services/report-workbook: the counting rules of the People table,
  * distribution, service level, callers, trunks, transfers, call quality, ring fails and
- * queue intervals (pure builders over call-history rows), and the schedule's period,
- * next-run and recipient rules. The database is mocked; no builder reads it.
+ * queue intervals (pure builders over call-history rows), and the workbook's sheet names.
+ * The database is mocked; no builder reads it.
  */
 
 jest.mock('../src/db/pool', () => ({
@@ -26,7 +26,7 @@ jest.mock('../src/services/call-log', () => ({
 }));
 
 import * as R from '../src/services/reports';
-import * as S from '../src/services/report-schedules';
+import * as W from '../src/services/report-workbook';
 
 const at = (s: string) => new Date(s);
 const call = (over: Record<string, unknown>) => ({
@@ -236,44 +236,11 @@ describe('reports: quality, ring fails, intervals', () => {
   });
 });
 
-describe('report schedules', () => {
-  const thu = at('2026-12-03T08:00:00');
-
-  it('covers the right period', () => {
-    expect(S.periodRange('previous_day', thu)).toEqual(['2026-12-02', '2026-12-02']);
-    expect(S.periodRange('previous_week', thu)).toEqual(['2026-11-23', '2026-11-29']);
-    expect(S.periodRange('previous_month', thu)).toEqual(['2026-11-01', '2026-11-30']);
-    expect(S.periodRange('month_to_date', thu)).toEqual(['2026-12-01', '2026-12-03']);
-    expect(S.periodRange('last_7_days', thu)).toEqual(['2026-11-27', '2026-12-03']);
-  });
-
-  it('finds the next run', () => {
-    const base = { weekday: null, monthday: null };
-    expect(S.nextRunAfter({ ...base, frequency: 'daily', run_time: '07:00' }, thu)).toEqual(at('2026-12-04T07:00:00'));
-    expect(S.nextRunAfter({ ...base, frequency: 'daily', run_time: '09:00' }, thu)).toEqual(at('2026-12-03T09:00:00'));
-    // Sunday.
-    expect(S.nextRunAfter({ ...base, frequency: 'weekly', run_time: '07:00', weekday: 0 }, thu)).toEqual(at('2026-12-06T07:00:00'));
-    // The 31st in a 30-day month runs on its last day.
-    expect(S.nextRunAfter({ ...base, frequency: 'monthly', run_time: '07:00', monthday: 31 }, at('2026-11-02T00:00:00'))).toEqual(at('2026-11-30T07:00:00'));
-  });
-
-  it('checks recipients', () => {
-    expect(S.parseRecipients('a@x.com, B@x.com; a@x.com')).toEqual(['a@x.com', 'b@x.com']);
-    expect(() => S.parseRecipients('nope')).toThrow('Not an email address');
-    expect(() => S.parseRecipients('')).toThrow('at least one');
-  });
-
+describe('report workbook', () => {
   it('names sheets the way Excel accepts', () => {
     const taken = new Set<string>();
-    expect(S.sheetName('People - People', taken)).toBe('People - People');
-    expect(S.sheetName('People - People', taken)).toBe('People - People 2');
-    expect(S.sheetName('A/B: very long name that goes past thirty-one', new Set()).length).toBeLessThanOrEqual(31);
-  });
-
-  it('builds a multipart message with the attachment', () => {
-    const m = S.mimeMessage({ from: 'a@x', to: ['b@x'], subject: 'تقرير', text: 'hi', filename: 'r.xlsx', attachment: Buffer.from('xyz'), contentType: 'application/octet-stream' });
-    expect(m).toContain('Subject: =?UTF-8?B?');
-    expect(m).toContain('filename="r.xlsx"');
-    expect(m).toContain(Buffer.from('xyz').toString('base64'));
+    expect(W.sheetName('People - People', taken)).toBe('People - People');
+    expect(W.sheetName('People - People', taken)).toBe('People - People 2');
+    expect(W.sheetName('A/B: very long name that goes past thirty-one', new Set()).length).toBeLessThanOrEqual(31);
   });
 });

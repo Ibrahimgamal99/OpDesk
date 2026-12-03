@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeftRight, Network, PhoneIncoming, PhoneOutgoing, Repeat, Signpost } from 'lucide-react';
 import type { DateRange } from './analyticsUtils';
 import { fmtPct, fmtSecs, rangeLabel } from './analyticsUtils';
-import { Alert, Card, EmptyState, Loading, Table } from './ui';
+import { StatCard, StatRow } from './FigureCards';
+import { Alert, Card, EmptyState, Loading, Table, ButtonGroup } from './ui';
 import { NOT_TALKED, TALKED } from '../lib/callExplore';
-import { CallsLink, PersonName, ReportExport, Segmented, useReport, useSorted, type SortableColumn } from './reportKit';
+import { CallsLink, PersonName, ReportExport, useReport, useSorted, type SortableColumn } from './reportKit';
 
 interface CallerRow { number: string; name: string | null; calls: number; answered: number; abandoned: number; missed: number; talk_secs: number; last_call: string | null }
 interface DestRow { number: string; name: string | null; calls: number; answered: number; talk_secs: number; last_call: string | null }
@@ -113,19 +114,14 @@ export function AnalyticsCallers({ dateRange }: { dateRange: DateRange }) {
   return (
     <div className="u-col u-gap-4">
       {c && (
-        <div className="an-person-figures">
-          <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.callers.unique', 'Callers')}</span>
-            <span className="an-person-figure-value">{c.unique_callers.toLocaleString()}</span></div>
-          <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.callers.repeat', 'Called more than once')}</span>
-            <span className="an-person-figure-value">{c.repeat_callers.toLocaleString()}</span>
-            <span className="an-person-figure-hint">{fmtPct(c.repeat_pct)} · {t('analytics.callers.repeatCalls', { defaultValue: '{{n}} calls', n: c.repeat_calls.toLocaleString() })}</span></div>
-          <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.callers.uniqueDest', 'Numbers called')}</span>
-            <span className="an-person-figure-value">{c.unique_destinations.toLocaleString()}</span></div>
-          <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.callers.didCount', 'Lines used')}</span>
-            <span className="an-person-figure-value">{c.by_did.length}</span></div>
-          {transfers.data && <div className="an-person-figure"><span className="an-person-figure-label">{t('analytics.callers.transfers', 'Transfers')}</span>
-            <span className="an-person-figure-value">{transfers.data.total.toLocaleString()}</span></div>}
-        </div>
+        <StatRow>
+          <StatCard icon={<PhoneIncoming size={16} />} label={t('analytics.callers.unique', 'Callers')} value={c.unique_callers.toLocaleString()} />
+          <StatCard icon={<Repeat size={16} />} label={t('analytics.callers.repeat', 'Called more than once')} value={c.repeat_callers.toLocaleString()}
+                    desc={`${fmtPct(c.repeat_pct)} · ${t('analytics.callers.repeatCalls', { defaultValue: '{{n}} calls', n: c.repeat_calls.toLocaleString() })}`} />
+          <StatCard icon={<PhoneOutgoing size={16} />} label={t('analytics.callers.uniqueDest', 'Numbers called')} value={c.unique_destinations.toLocaleString()} />
+          <StatCard icon={<Signpost size={16} />} label={t('analytics.callers.didCount', 'Lines used')} value={String(c.by_did.length)} />
+          {transfers.data && <StatCard icon={<ArrowLeftRight size={16} />} label={t('analytics.callers.transfers', 'Transfers')} value={transfers.data.total.toLocaleString()} />}
+        </StatRow>
       )}
       <Card
         icon={view === 'callers' ? PhoneIncoming : view === 'destinations' ? PhoneOutgoing : view === 'dids' ? Signpost : view === 'trunks' ? Network : ArrowLeftRight}
@@ -134,7 +130,7 @@ export function AnalyticsCallers({ dateRange }: { dateRange: DateRange }) {
         actions={<ReportExport report={reportKey} dateRange={dateRange} />}
       >
         <div className="u-col u-gap-3">
-          <Segmented<View> value={view} onChange={setView} options={views} label={t('analytics.callers.view', 'Show')} />
+          <ButtonGroup<View> value={view} onChange={setView} options={views} ariaLabel={t('analytics.callers.view', 'Show')} />
           {view === 'trunks' ? (
             trunks.loading && !trunks.data ? <Loading size="sm" label={t('analytics.loading')} /> : trunks.error ? <Alert>{t('analytics.error')}</Alert>
               : trunks.data?.restricted ? <Alert tone="info">{t('analytics.callers.trunksAdmin', 'Trunks carry the whole PBX’s calls, so only an admin sees them.')}</Alert>

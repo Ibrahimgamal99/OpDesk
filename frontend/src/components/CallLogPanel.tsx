@@ -5,13 +5,13 @@ import {
   Loader2, BarChart3, Route,
   PhoneIncoming, PhoneOutgoing, ListOrdered, PhoneCall, Share2, PhoneOff, PhoneMissed,
   Activity, History, ArrowLeftRight, Gauge, RefreshCw,
-  Ear, Mic, MicOff, Users, Music, Clock, Copy, Check, Lock, ListTree, FileDown,
-  AlertTriangle, SlidersHorizontal,
+  Ear, Mic, MicOff, Users, Music, Clock, Copy, Check, Lock, ListTree, AlertTriangle, SlidersHorizontal,
 } from 'lucide-react';
 import {
   Modal, Dropdown, SearchInput, Alert, Pagination, Page, Toolbar, Table, EmptyState,
   Badge, Loading, PlaybackSpeed, type Column, type DropdownOption,
 } from './ui';
+import { ExportButtons } from './ExportButtons';
 import type { CallLogRecord, CallJourneyEvent } from '../types';
 import {
   CallAdvancedSearch, advancedParams, advancedSpansHistory, countAdvanced, hangupCauseLabel, type AdvancedFilters,
@@ -20,8 +20,6 @@ import { buildQosReport, parseAsteriskQos } from '../lib/asteriskQos';
 import { CallQosReport } from './CallQosReport';
 import { fetchWithAuth, getUser, RecordingFetchError } from '../auth';
 import { downloadRecordingUrl, useRecordingLink } from '../hooks/useRecordingLink';
-import { downloadWithAuth } from '../lib/download';
-import { messageOf } from '../lib/api';
 import { PageRange } from './PageRange';
 import type { DateRange } from './analyticsUtils';
 import { fmtTimer } from '../lib/format';
@@ -795,8 +793,6 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
   // Call Journey modal
   const { journey: journeyModal, loadingLinkedid: journeyLoadingLinkedid, open: handleOpenJourney, close: closeJourney } = useCallJourney();
   // CSV export
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
   // VAD modal
   const [vadModal, setVadModal] = useState<{ vad: VadData; recordingFile: string | null } | null>(null);
   const [vadLoadingUniqueid, setVadLoadingUniqueid] = useState<string | null>(null);
@@ -896,21 +892,6 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
    * or search, the status/direction/app filters, and the caller's scope), every page of
    * it, capped by the server at 50,000 rows.
    */
-  const handleExport = async () => {
-    setExporting(true);
-    setExportError(null);
-    try {
-      await downloadWithAuth(
-        `/api/call-log/export?${filterParams().toString()}`,
-        `call_history_${dateRange.from}_${dateRange.to}.csv`,
-      );
-    } catch (e) {
-      setExportError(messageOf(e, t('callLog.exportFailed')));
-    } finally {
-      setExporting(false);
-    }
-  };
-
   const handleOpenVad = async (call: CallLogRecord) => {
     const uniqueid = call.uniqueid;
     if (!uniqueid || vadLoadingUniqueid) return;
@@ -1135,17 +1116,13 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
                 <ArrowUpDown size={14} />
                 {sortAsc ? t('callLog.sortOldestBtn') : t('callLog.sortNewestBtn')}
               </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={handleExport}
-                disabled={exporting || loading}
-                aria-busy={exporting}
-                title={t('callLog.exportCsvHint')}
-              >
-                {exporting ? <Loader2 size={14} className="spinner" /> : <FileDown size={14} />}
-                {t('callLog.exportCsv')}
-              </button>
+              <ExportButtons
+                formats={['csv']}
+                href={() => `/api/call-log/export?${filterParams().toString()}`}
+                filename={() => `call_history_${dateRange.from}_${dateRange.to}.csv`}
+                disabled={loading}
+                size="md"
+              />
             </>
           }
         />
@@ -1166,11 +1143,6 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
         </div>
       )}
       {(search || advancedSpansHistory(adv)) && <p className="cl-scope-note">{t('callLog.searchScopeNote')}</p>}
-      {exportError && (
-        <div className="u-p-3">
-          <Alert onDismiss={() => setExportError(null)}>{exportError}</Alert>
-        </div>
-      )}
       {loading ? (
         <Loading label={t('callLog.loading')} />
       ) : error ? (

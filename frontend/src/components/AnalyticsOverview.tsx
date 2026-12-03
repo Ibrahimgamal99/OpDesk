@@ -20,7 +20,7 @@ import {
   fmtSecs, fmtPct, buildDateParams, analyticsGet, useAnalyticsFetch, useCountInternal, kpiTip, metricTips, rangeLabel,
   slaVerdict, abandonVerdict, fcrVerdict, perPersonRateVerdict,
 } from './analyticsUtils';
-import { Alert, Card, Tooltip } from './ui';
+import { Alert, Card, Tooltip, ButtonGroup } from './ui';
 import { StatCard, StatRow, VERDICT_TONE, type StatCardProps } from './FigureCards';
 import { DirectionCards, SummaryStats, figuresFromKpis } from './DirectionCards';
 import { useOpenCalls, type CallFilter } from '../lib/callExplore';
@@ -290,12 +290,13 @@ export function AnalyticsOverview({ dateRange }: Props) {
                 { text: 'The period\'s calls over time and through the week: volume per day, how inbound calls ended, the busiest hours, a weekday by hour heatmap, and the lines (DIDs) they came in on.' }))}
             description={period}
             actions={trafficViews.length > 1 ? (
-              <div className="ui-segmented an-traffic-switch" role="group" aria-label={t('analytics.overview.traffic', 'Traffic & Patterns')}>
-                {trafficViews.map((v) => (
-                  <button key={v.value} type="button" className={`btn btn-sm${traffic === v.value ? ' is-selected' : ''}`}
-                          aria-pressed={traffic === v.value} onClick={() => setTrafficView(v.value)}>{v.label}</button>
-                ))}
-              </div>
+              <ButtonGroup<TrafficView>
+                className="an-traffic-switch"
+                value={traffic ?? trafficViews[0].value}
+                onChange={setTrafficView}
+                ariaLabel={t('analytics.overview.traffic', 'Traffic & Patterns')}
+                options={trafficViews}
+              />
             ) : undefined}>
         {traffic === 'volume' && <ChartOrTable
               id="overview.byDirection"

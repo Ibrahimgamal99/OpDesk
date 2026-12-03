@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Save, Loader2, Plus, Trash2 } from 'lucide-react';
 import { fetchWithAuth } from '../auth';
 import { messageFrom } from '../lib/api';
-import { Alert, Card, Dropdown, FormField, FormRow, FormSection, Loading, Toggle } from './ui';
+import { Alert, Card, Dropdown, FormField, FormRow, FormSection, Loading, Toggle, Table } from './ui';
 import type { SectionCard } from './SettingsPanel';
 import type { AnalyticsSettings } from '../types';
 import { resetCountInternal } from './analyticsUtils';
@@ -153,42 +153,37 @@ export function AnalyticsSettingsPanel({ card, onSaved }: AnalyticsSettingsPanel
         </FormRow>
         <p className="u-text-sm u-fg-muted u-mb-3">{t('analytics.settings.slaPerQueue')}</p>
         {overrides.length > 0 && (
-          <div className="an-table-wrap u-mb-3">
-            <table className="an-table">
-              <thead>
-                <tr>
-                  <th>{t('fields.queue', 'Queue')}</th>
-                  <th>{t('analytics.settings.slaOverride', 'Threshold')} ({seconds})</th>
-                  <th aria-label={t('common.actions', 'Actions')} />
-                </tr>
-              </thead>
-              <tbody>
-                {overrides.map(([ext, secs]) => (
-                  <tr key={ext}>
-                    <td>{queueLabel(ext)}</td>
-                    <td>
-                      <input
-                        type="number"
-                        className="form-input"
-                        min={RANGE.sla[0]}
-                        max={RANGE.sla[1]}
-                        value={secs}
-                        aria-label={`${t('analytics.settings.slaOverride', 'Threshold')} ${queueLabel(ext)}`}
-                        onChange={e => setOverride(ext, intIn(e.target.value, RANGE.sla))}
-                      />
-                    </td>
-                    <td className="an-col-fit">
-                      <button type="button" className="btn btn-ghost btn-danger btn-sm btn-icon"
-                        onClick={() => setOverride(ext, null)}
-                        title={t('analytics.settings.slaRemove', 'Use the default')}
-                        aria-label={`${t('analytics.settings.slaRemove', 'Use the default')} ${queueLabel(ext)}`}>
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="u-mb-3">
+            <Table
+              framed
+              caption={t('analytics.settings.slaPerQueue')}
+              rows={overrides}
+              rowKey={([ext]) => ext}
+              columns={[
+                { key: 'queue', header: t('fields.queue', 'Queue'), primary: true, cell: ([ext]) => queueLabel(ext) },
+                { key: 'secs', header: `${t('analytics.settings.slaOverride', 'Threshold')} (${seconds})`,
+                  cell: ([ext, secs]) => (
+                    <input
+                      type="number"
+                      className="form-input"
+                      min={RANGE.sla[0]}
+                      max={RANGE.sla[1]}
+                      value={secs}
+                      aria-label={`${t('analytics.settings.slaOverride', 'Threshold')} ${queueLabel(ext)}`}
+                      onChange={e => setOverride(ext, intIn(e.target.value, RANGE.sla))}
+                    />
+                  ) },
+                { key: 'actions', header: t('common.actions', 'Actions'), align: 'end', width: '1%',
+                  cell: ([ext]) => (
+                    <button type="button" className="btn btn-ghost btn-danger btn-sm btn-icon"
+                      onClick={() => setOverride(ext, null)}
+                      title={t('analytics.settings.slaRemove', 'Use the default')}
+                      aria-label={`${t('analytics.settings.slaRemove', 'Use the default')} ${queueLabel(ext)}`}>
+                      <Trash2 size={14} />
+                    </button>
+                  ) },
+              ]}
+            />
           </div>
         )}
         {addable.length > 0 && (
