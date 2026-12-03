@@ -12,6 +12,7 @@ jest.mock('../src/db/db-manager', () => ({
   celIvrStepsByLinkedid: jest.fn(async () => []),
   getIvrNamesFromDb: jest.fn(async () => ({})),
   getSupervisionBySpyKeys: jest.fn(async () => ({})),
+  getCallLegQosByLinkedids: jest.fn(async () => ({})),
   getSupervisionTargets: jest.fn(async () => ({})),
   getCdrByLinkedid: jest.fn(async () => []),
   getAgentNameByExtension: jest.fn(async () => null),

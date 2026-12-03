@@ -1080,3 +1080,81 @@ export async function getCdrRecordingfile(uniqueid: string | null | undefined): 
     return null;
   }
 }
+
+/**
+ * One RTP leg's Asterisk RTPAUDIOQOS ("ssrc=..;lp=..;rxjitter=..;.."), captured from the AMI
+ * VarSet chan_pjsip raises on that channel as it hangs up. Deterministic per leg, unlike the
+ * CDR userfield, which holds whichever leg hung up first.
+ *   agent   = Asterisk <-> the agent's browser / app / desk phone (PJSIP endpoint = extension)
+ *   carrier = Asterisk <-> the trunk, i.e. the customer's side
+ */
+export interface CallQosLeg {
+  leg: 'agent' | 'carrier';
+  /** The agent's extension on an agent leg; null on a carrier leg. */
+  extension: string | null;
+  /** The Asterisk channel, e.g. PJSIP/1014-00000c76. */
+  channel: string;
+  qos: string;
+  /** Read from Asterisk a few seconds after the leg answered; null when the leg was shorter. */
+  codec: string | null;
+  /** Where Asterisk sent this leg's audio (CHANNEL(rtp,dest)), "ip:port". */
+  media_addr: string | null;
+  /** The SIP signalling peer (CHANNEL(pjsip,remote_addr)); 127.0.0.1 for browsers and apps. */
+  signal_addr: string | null;
+  /** From this leg answering to it hanging up. */
+  connected_seconds: number | null;
+}
+
+/** Save one leg's RTPAUDIOQOS (Asterisk sets it once per channel; a repeat just refreshes it). */
+export async function saveCallLegQos(row: {
+  linkedid: string; uniqueid: string; channel: string; leg: CallQosLeg['leg']; extension: string | null; qos: string;
+  codec: string | null; media_addr: string | null; signal_addr: string | null; connected_seconds: number | null;
+}): Promise<boolean> {
+  const cut = (v: string | null, n: number) => (v === null ? null : v.slice(0, n));
+  try {
+    await execute(
+      `INSERT INTO call_leg_qos (linkedid, uniqueid, channel, leg, extension, qos, codec, media_addr, signal_addr, connected_seconds)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON DUPLICATE KEY UPDATE qos=VALUES(qos),
+                   codec=COALESCE(VALUES(codec), codec), media_addr=COALESCE(VALUES(media_addr), media_addr),
+                   signal_addr=COALESCE(VALUES(signal_addr), signal_addr),
+                   connected_seconds=COALESCE(VALUES(connected_seconds), connected_seconds)`,
+      [row.linkedid, row.uniqueid, row.channel.slice(0, 128), row.leg, row.extension, row.qos.slice(0, 512),
+        cut(row.codec, 32), cut(row.media_addr, 64), cut(row.signal_addr, 64), row.connected_seconds],
+    );
+    return true;
+  } catch (e) {
+    log.warning('⚠️  DB error saving call_leg_qos (%s): %s', row.uniqueid, e);
+    return false;
+  }
+}
+
+/** Every leg's QoS for these calls, keyed by linkedid, oldest first. One query for the page. */
+export async function getCallLegQosByLinkedids(linkedids: unknown[]): Promise<Record<string, CallQosLeg[]>> {
+  const ids = [...new Set(linkedids.filter((x) => truthy(x)).map((x) => pyStr(x)))];
+  if (!ids.length) return {};
+  const out: Record<string, CallQosLeg[]> = {};
+  try {
+    const rows = await query(
+      `SELECT linkedid, leg, extension, channel, qos, codec, media_addr, signal_addr, connected_seconds
+                FROM call_leg_qos WHERE linkedid IN (${placeholders(ids.length)}) ORDER BY id`,
+      ids,
+    );
+    for (const r of rows) {
+      (out[pyStr(r.linkedid)] ??= []).push({
+        leg: r.leg === 'agent' ? 'agent' : 'carrier',
+        extension: r.extension === null || r.extension === undefined ? null : pyStr(r.extension),
+        channel: pyStr(r.channel),
+        qos: pyStr(r.qos),
+        codec: r.codec ? pyStr(r.codec) : null,
+        media_addr: r.media_addr ? pyStr(r.media_addr) : null,
+        signal_addr: r.signal_addr ? pyStr(r.signal_addr) : null,
+        connected_seconds: r.connected_seconds === null || r.connected_seconds === undefined ? null : Number(r.connected_seconds),
+      });
+    }
+  } catch (e) {
+    log.warning('⚠️  DB error fetching call_leg_qos: %s', e);
+  }
+  return out;
+}
+
