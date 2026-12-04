@@ -1643,6 +1643,36 @@ export async function computeExtensionReport(
     .sort((a, b) => b.total_calls - a.total_calls || a.extension.localeCompare(b.extension, undefined, { numeric: true }));
 }
 
+/**
+ * One extension's figures as its own user sees them (an agent's Today line on Extensions):
+ * from computeAgentCalls' own view, so the card and the list it opens agree. A call that rang
+ * them and nobody answered is their missed call even when the queue rang a colleague last; a
+ * call a colleague answered is not theirs; one they answered before a transfer is.
+ */
+export async function computeOwnExtensionStats(
+  ext: string,
+  dateFrom: string | null | undefined,
+  dateTo: string | null | undefined,
+): Promise<ExtensionStats> {
+  const out = await computeAgentCalls(ext, dateFrom, dateTo, { own: true, pageSize: 1 });
+  const by = Object.fromEntries((out.directions as AgentDirectionSummary[]).map((d) => [d.direction, d])) as Record<AgentCallDirection, AgentDirectionSummary>;
+  const customerAnswered = by.IN.answered + by.OUT.answered;
+  const customerTalk = by.IN.talk_secs + by.OUT.talk_secs;
+  return {
+    extension: ext,
+    name: pyStr(out.agent_name ?? ext),
+    total_calls: by.IN.calls + by.OUT.calls + by.INTERNAL.calls,
+    inbound_calls: by.IN.calls,
+    inbound_answered: by.IN.answered,
+    missed_calls: by.IN.missed + by.OUT.missed,
+    outbound_calls: by.OUT.calls,
+    outbound_answered: by.OUT.answered,
+    internal_calls: by.INTERNAL.calls,
+    talk_secs: customerTalk + by.INTERNAL.talk_secs,
+    aht_secs: customerAnswered ? pyRound(customerTalk / customerAnswered) : null,
+  };
+}
+
 /** The directions an agent's calls split into (computeAgentCalls). */
 export const AGENT_CALL_DIRECTIONS = ['IN', 'OUT', 'INTERNAL'] as const;
 export type AgentCallDirection = (typeof AGENT_CALL_DIRECTIONS)[number];

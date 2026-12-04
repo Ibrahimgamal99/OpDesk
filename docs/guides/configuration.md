@@ -104,8 +104,9 @@ cannot be opened. A supervisor assigned the queue directly sees all of it.
 **Rang but did not answer.** A queue that rings several agents at once (or a ring group)
 rings each of them, but the call belongs to whoever answered it. An agent's Call History
 and My Performance list only their own calls: the ones they answered or placed, and the
-ones that rang them and nobody answered (missed and abandoned). A call a colleague took
-never shows there; its journey, which the colleague and their supervisor can open, shows
+ones that rang them and nobody answered (missed and abandoned), and the **Today** line on
+their Extensions card counts the same calls (clicking it opens that list). A call a
+colleague took never shows there; its journey, which the colleague and their supervisor can open, shows
 who it rang first. A supervisor whose agent only rang while someone outside their team took
 the call sees it, without its recording, voice analysis or call quality. Anyone of the
 viewer's who answered at any point, before a transfer included, keeps the whole call.

@@ -388,7 +388,14 @@ export function ExtensionsPanel({
         <AgentTimelineModal agent={timelineFor.ext} name={timelineFor.name} dateRange={today} onClose={() => setTimelineFor(null)} />
       )}
       {callsFor && (
-        <AgentCallsModal agent={callsFor.ext} name={callsFor.name} dateRange={today} onClose={() => setCallsFor(null)} />
+        <AgentCallsModal
+          agent={callsFor.ext}
+          name={callsFor.name}
+          dateRange={today}
+          onClose={() => setCallsFor(null)}
+          // An agent has no team analytics: their own card opens their own list (My Performance's).
+          mine={getUser()?.role === 'agent'}
+        />
       )}
     </Page>
   );
