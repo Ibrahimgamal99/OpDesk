@@ -847,7 +847,7 @@ export async function enrichCallLogRows(rows: Row[], what: CallLogEnrichment): P
     // Empty for calls from before they were recorded: the QoS column (the CDR userfield,
     // whichever leg hung up first) is all there is for those.
     const legs = await dbm.getCallLegQosByLinkedids(linkedids);
-    for (const r of rows) r.qos_legs = truthy(dget(r, 'linkedid')) ? legs[pyStr(r.linkedid)] ?? [] : [];
+    for (const r of rows) r.qos_legs = truthy(dget(r, 'linkedid')) && !r.recording_hidden && !r.masked ? legs[pyStr(r.linkedid)] ?? [] : [];
   }
   if (what.supervision && linkedids.length) {
     const keys = [...linkedids, ...rows.filter((c) => truthy(dget(c, 'uniqueid'))).map((c) => pyStr(c.uniqueid))];
@@ -920,6 +920,7 @@ export async function callLog(opts: CallLogOptions = {}): Promise<Row[]> {
 
   const result = rows.map((cdr) => callLogRow(cdr, dget(celByLinkedid, pyStr(dget(cdr, 'linkedid')))));
   await maskOtherTeamsCalls(result, opts.allowedExtensions ?? null, opts.allowedQueues ?? null);
+  await hideOthersRecordings(result, opts.allowedExtensions ?? null, opts.allowedQueues ?? null);
   return enrichCallLogRows(result, { recordings: enrich, names: enrich, supervision: withSupervision });
 }
 
@@ -950,6 +951,38 @@ export async function maskOtherTeamsCalls(rows: Row[], exts: readonly SqlValue[]
     if (ours.has(pyStr(r.linkedid))) continue;
     for (const k of MASKED_FIELDS) if (k in r) r[k] = null;
     r.masked = true;
+  }
+}
+
+/** What a viewer who only rang on a call loses: the conversation, never the call itself. */
+const RECORDING_FIELDS = ['recording_file', 'recording_path', 'QoS'];
+
+/**
+ * A call one of the viewer's extensions only RANG on (a queue's ring-all, a ring group) and
+ * someone outside their scope answered stays in their history, as a ring they missed, but its
+ * recording, voice analysis and call quality are the answering agent's: removed here
+ * (`recording_hidden: true`), as core/scope.recordingVisible refuses them. A call one of their
+ * extensions answered, at any point, keeps everything (a transfer stays whole), and so does a
+ * call through a queue granted to them directly.
+ */
+export async function hideOthersRecordings(rows: Row[], exts: readonly SqlValue[] | null, queues: readonly SqlValue[] | null): Promise<void> {
+  if (exts === null) return;
+  const full = queues && queues.length ? fullQueuesOf(queues) : [];
+  const fullGrant = (r: Row) => !!queues && inScopeAt(queues, pyStr(r.dst), r.calldate) && (full === null || full.includes(pyStr(r.dst)));
+  const candidates = rows.filter(
+    (r) => r.status === ANSWERED && !r.masked && !inScopeAt(exts, pyStr(r.extension), r.calldate) && !fullGrant(r),
+  );
+  if (!candidates.length) return;
+  let answered = new Set<string>();
+  try {
+    answered = await dbm.linkedidsWithExtensions(candidates.map((r) => pyStr(r.linkedid)).filter(Boolean), exts, { answered: true });
+  } catch (e) {
+    log.warning('Could not check who answered; their recordings are hidden: %s', e);
+  }
+  for (const r of candidates) {
+    if (answered.has(pyStr(r.linkedid))) continue;
+    for (const k of RECORDING_FIELDS) if (k in r) r[k] = null;
+    r.recording_hidden = true;
   }
 }
 

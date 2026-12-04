@@ -291,6 +291,8 @@ export interface CallLogRecord {
   // was monitored (its journey carries the LISTEN/WHISPER/BARGE events).
   /** A shared queue's call another team answered: counted, but caller, agent and recording withheld. */
   masked?: boolean;
+  /** A call the viewer's extension only rang on and someone outside their scope answered: recording and QoS withheld. */
+  recording_hidden?: boolean;
   is_supervision?: boolean;
   supervision?: CallSupervisionInfo | null;
   supervision_count?: number | null;

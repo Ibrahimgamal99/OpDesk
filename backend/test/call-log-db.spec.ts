@@ -31,6 +31,7 @@ import {
   getRecordingsFromDb,
   insertCallNotification,
   LimitValueError,
+  linkedidsWithExtensions,
   ReportQueryTimeoutError,
   resetSplitMaterializedCache,
   SEARCH_PUSHDOWN_MAX,
@@ -365,5 +366,32 @@ describe('exact Call ID / Unique ID', () => {
     q.mockImplementation(async () => []);
     expect(await getCallLogFromDb({ uniqueId: 'nope.1', limit: 10 })).toEqual([]);
     expect(q.mock.calls.every((c) => !String(c[0]).includes('first_leg'))).toBe(true);
+  });
+});
+
+describe('linkedidsWithExtensions', () => {
+  beforeEach(() => q.mockReset());
+
+  it('answered: only legs someone picked up count (a missed queue ring does not)', async () => {
+    q.mockResolvedValueOnce([{ linkedid: 'L1' }]);
+    const out = await linkedidsWithExtensions(['L1', 'L2'], ['201'], { answered: true });
+    expect([...out]).toEqual(['L1']);
+    const [sql, params] = q.mock.calls[0];
+    expect(sql).toContain("AND disposition = 'ANSWERED'");
+    expect(params.slice(0, 2)).toEqual(['L1', 'L2']);
+  });
+
+  it('without answered any leg counts', async () => {
+    q.mockResolvedValueOnce([]);
+    await linkedidsWithExtensions(['L1'], ['201']);
+    expect(q.mock.calls[0][0]).not.toContain('disposition');
+  });
+
+  it('splits a long call list into statements a prepared statement can carry', async () => {
+    q.mockResolvedValue([]);
+    const ids = Array.from({ length: 4500 }, (_, i) => `L${i}`);
+    await linkedidsWithExtensions(ids, ['201'], { answered: true });
+    expect(q).toHaveBeenCalledTimes(3);
+    expect(q.mock.calls.map((c) => c[1].length - 3)).toEqual([2000, 2000, 500]);
   });
 });

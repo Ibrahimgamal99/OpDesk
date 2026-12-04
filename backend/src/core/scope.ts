@@ -222,6 +222,42 @@ export function callVisible(p: ScopeLike, legs: Row[]): boolean {
   return false;
 }
 
+/** A leg someone picked up: answered, with a party on the far end (not an IVR or MOH answer). */
+function answeredLeg(leg: Row): boolean {
+  return String(leg.disposition ?? '').toUpperCase() === 'ANSWERED' && channelExtension(leg.dstchannel) !== null;
+}
+
+/**
+ * Whether `p` may hear this call: its recording, its voice analysis, its call quality. Seeing
+ * a call (callVisible) is not enough. A queue that rang an agent who let it go still writes a
+ * leg for them, so the call is in their history (a ring they missed), but the conversation
+ * belongs to whoever took it. Once someone answered, one of the viewer's extensions must have
+ * been on an answered leg, or the call came in through a queue granted to them directly.
+ * Unanswered calls follow callVisible.
+ */
+export function recordingVisible(p: ScopeLike, legs: Row[]): boolean {
+  const allowed = historyExtensions(p);
+  if (allowed === null) return true;
+  if (!callVisible(p, legs)) return false;
+  const answered = (legs || []).filter(answeredLeg);
+  if (!answered.length) return true;
+  for (const leg of answered) {
+    for (const ext of legExtensions(leg)) if (inScopeAt(allowed, ext, leg.calldate)) return true;
+  }
+  const queues = historyQueues(p) ?? [];
+  const full = new Set(fullQueues(p) ?? []);
+  return (legs || []).some((leg) => {
+    const inQueue = String(leg.lastapp ?? '') === 'Queue' || String(leg.dcontext ?? '') === 'ext-queues';
+    const q = String(leg.dst ?? '');
+    return inQueue && full.has(q) && inScopeAt(queues, q, leg.calldate);
+  });
+}
+
+export function assertRecordingVisible(p: ScopeLike, legs: Row[]): void {
+  if (recordingVisible(p, legs)) return;
+  throw new HttpError(403, 'Not allowed to view this call');
+}
+
 /**
  * _analytics_scope: [queues, extensions] filters for analytics. Agents get a 403; admin
  * (null, null); a supervisor their groups' lists.
