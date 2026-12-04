@@ -15,10 +15,14 @@ info:
     Every error body is the envelope in `#/components/schemas/Error`, and every
     response carries an `X-Trace-Id` header.
 
-    Rows are filtered by the caller's scope. History (call log, export, journey, VAD,
-    recordings): admins and API keys see everything, supervisors the agents and queues
-    of their groups, agents their own extension only. A single call outside that scope
-    is `403`.
+    Rows are filtered by the caller's scope, which is dated: a call leg counts only when
+    it started while its extension or queue was in scope. History (call log, export,
+    journey, VAD, recordings): admins and unlimited API keys see everything; a key limited
+    with `grants` and a supervisor see their groups (each agent for the time they were in
+    the group, each queue for the time it was linked), queues and extensions (from the
+    day they were assigned); agents their own extension, from the day it was given to them.
+    A single call outside that scope is `403`; a shared queue's call another team answered
+    is listed with `masked: true` and no caller, agent or recording.
 
     This spec covers the supported integration contract plus the routes the web app's
     settings pages use. The NestJS backend additionally serves documentation for every
@@ -243,6 +247,14 @@ components:
           type: array
           nullable: true
           items: { type: string }
+        control_agent_extensions:
+          type: array
+          nullable: true
+          items: { type: string }
+          description: Extensions they may act on (break, DND, queue login, hang-up, transfer); null means any.
+        presence_only:
+          type: boolean
+          description: Agents. Colleagues are sent as presence only (status, break reason, DND).
         is_agent: { type: boolean, description: "The user has an extension and queues to log into." }
 
     LoginResponse:
@@ -388,6 +400,9 @@ components:
         call_type: { type: string, enum: [IN, OUT, INTERNAL] }
         extension: { type: string, nullable: true }
         recording_file: { type: string, nullable: true, description: "Taken from whichever leg of the call was recorded." }
+        masked:
+          type: boolean
+          description: "A shared queue's call another team answered: counted, but caller, agent and recording fields are null and the call cannot be opened. Absent otherwise." 
         recording_path: { type: string, nullable: true, description: "Pass to GET /api/recordings/{path}." }
         call_journey_count: { type: integer }
         linkedid: { type: string }
@@ -527,6 +542,21 @@ components:
         last_used_at: { type: string, format: date-time, nullable: true }
         expires_at: { type: string, format: date-time, nullable: true, description: "null means never expires." }
         created_at: { type: string, format: date-time, nullable: true }
+        grants:
+          type: array
+          description: The key's data limit. Empty means all data.
+          items: { $ref: '#/components/schemas/ScopeGrant' }
+
+    ScopeGrant:
+      type: object
+      required: [type, key]
+      properties:
+        type: { type: string, enum: [group, queue, extension] }
+        key: { type: string, description: "A group id, a queue extension or an extension.", example: "600" }
+        can_control:
+          type: boolean
+          default: true
+          description: Off is view only (watch and listen, no state changes or call control).
 
     ApiKeyCreateRequest:
       type: object
@@ -541,6 +571,10 @@ components:
           type: string
           nullable: true
           description: "'YYYY-MM-DD' or ISO 8601. Omit for a key that never expires."
+        grants:
+          type: array
+          description: Limit the key to these groups, queues and extensions (their whole history). Omit for all data.
+          items: { $ref: '#/components/schemas/ScopeGrant' }
 
     ApiKeyCreated:
       allOf:
@@ -564,6 +598,10 @@ components:
           type: string
           nullable: true
           description: An empty string clears the expiry.
+        grants:
+          type: array
+          description: Replaces the key's data limit; an empty list removes it.
+          items: { $ref: '#/components/schemas/ScopeGrant' }
 
     AmiEvent:
       type: object

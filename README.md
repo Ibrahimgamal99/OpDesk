@@ -121,7 +121,7 @@ The installer pulls the latest code, keeps `backend/.env`, `cert/`, the HTTPS po
 
 - The pull is fast-forward only: if files under `/opt/OpDesk` were edited on the server, the update stops. Run `git status` there to see them, then keep or discard them before updating.
 - Press **Ctrl+F5** in the browser after an update to load the new version.
-- Before restarting, the installer saves a copy of the OpDesk database to `/var/backups/opdesk-update-<date>/` (the last 5 are kept). To restore one: `zcat /var/backups/opdesk-update-<date>/OpDesk.sql.gz | sudo mysql`.
+- Before restarting, the installer saves a copy of the OpDesk database to `/var/backups/opdesk-update-<date>/` (the last 5 are kept). To restore one, see [Updating](docs/guides/installation.md#updating) (stop the service and empty the database first).
 - Docker: back up first (`mysqldump --single-transaction OpDesk | gzip > opdesk-$(date +%F).sql.gz`), then `git pull && docker compose up --build -d`.
 
 #### Updating to the team scope release
