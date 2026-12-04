@@ -1557,6 +1557,7 @@
       "other": "Não conectadas",
       "otherHint": "O outro lado não atendeu, estava ocupado ou inacessível, ou a linha falhou",
       "missedHint": "Tocou para este agente e ele não atendeu, incluindo chamadas atendidas por um colega",
+      "missedHintMine": "Tocou para você e ninguém atendeu: o cliente desligou ou parou de tocar",
       "number": "Número",
       "takenBy": "Atendida por {{id}}",
       "callCount_one": "{{count}} chamada",

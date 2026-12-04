@@ -21,6 +21,7 @@ jest.mock('../src/db/db-manager', () => ({
   getDidNames: jest.fn(async () => ({ '0225550100': 'Sales line' })),
   getExtensionNamesFromDb: jest.fn(async () => ({ '202': 'Omar Hassan', '201': '201' })),
   getExtensionsFromDb: jest.fn(async () => ['201', '202', '203', '209']),
+  linkedidsWithExtensions: jest.fn(async () => new Set()),
 }));
 jest.mock('../src/services/call-log', () => ({
   callLog: jest.fn(),
@@ -801,6 +802,30 @@ describe('one agent\'s calls', () => {
     expect(inb).toMatchObject({ calls: 3, answered: 1, missed: 2, not_connected: 0 });
     // Each row keeps its exact outcome.
     expect(out.status_counts).toEqual({ UNANSWERED: 1, BUSY: 1, ANSWERED: 1 });
+  });
+
+  test('own view: a call a colleague took after it rang them is neither listed nor counted', async () => {
+    const dbm = jest.requireMock('../src/db/db-manager');
+    // L3: 1012 answered, then transferred to 1016 (credited to 1016).
+    dbm.linkedidsWithExtensions.mockResolvedValueOnce(new Set(['L3'])).mockResolvedValueOnce(new Set(['L3']));
+    const rows = [
+      row({ linkedid: 'L1', call_type: 'IN', app: 'queue', dst: '800', extension: '1015', status: 'ANSWERED', talk: 40 }),
+      row({ linkedid: 'L2', call_type: 'IN', app: 'queue', dst: '800', extension: null, status: 'ABANDONED' }),
+      row({ linkedid: 'L3', call_type: 'IN', app: 'queue', dst: '800', extension: '1016', status: 'ANSWERED', talk: 30 }),
+    ];
+    mocked(callLog).mockResolvedValue(rows);
+    A.clearAgentCallsCache();
+    const own = await A.computeAgentCalls('1012', '2026-10-01', '2026-10-21', { own: true });
+    expect(own.calls.map((c: { linkedid: string; agent_status: string; is_handled: boolean }) => [c.linkedid, c.agent_status, c.is_handled])).toEqual([
+      ['L2', 'MISSED', false],
+      ['L3', 'ANSWERED', true],
+    ]);
+    expect((own.directions as A.AgentDirectionSummary[]).find((d) => d.direction === 'IN')).toMatchObject({ calls: 2, answered: 1, missed: 1 });
+    // Their supervisor still sees the ring a colleague took, as a Missed.
+    A.clearAgentCallsCache();
+    const sup = await A.computeAgentCalls('1012', '2026-10-01', '2026-10-21');
+    expect(sup.total).toBe(3);
+    expect(dbm.linkedidsWithExtensions).toHaveBeenLastCalledWith(['L1', 'L2', 'L3'], ['1012'], { answered: true });
   });
 
   test('direction and status filter the list, never the summary', async () => {

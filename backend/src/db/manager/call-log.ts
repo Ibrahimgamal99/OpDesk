@@ -457,9 +457,18 @@ export interface CallLogQuery {
   uniqueId?: string | null;
   /** Leave out supervision calls (ChanSpy legs): what an agent's history never shows. */
   excludeSupervision?: boolean;
+  /**
+   * An agent's own history: of the calls their extensions touched, only those they answered
+   * a leg of (placed or took, a transfer included) and those nobody answered (missed,
+   * abandoned). A call a colleague answered after it rang them is the colleague's.
+   */
+  handledOnly?: boolean;
   /** 'desc' (newest first, the default) or 'asc'. */
   order?: 'asc' | 'desc' | null;
 }
+
+/** SQL: a leg someone picked up (answered, with a party on the far end; not an IVR or MOH answer). */
+export const PARTY_ANSWERED_SQL = "disposition = 'ANSWERED' AND dstchannel <> ''";
 
 /** Python's ValueError for a bad `limit`: not a database error, so it propagates. */
 /** A call-log read the server cancelled at REPORT_QUERY_TIMEOUT_SECS: a 503, never "no calls". */
@@ -639,6 +648,23 @@ async function callLogFilter(opts: CallLogQuery): Promise<CallLogFilter> {
     const [extSql, extParams] = scopeSql();
     out.conditions.push('first_leg.linkedid IN (SELECT linkedid FROM cdr WHERE ' + extSql + ')');
     out.params.push(...extParams);
+    if (opts.handledOnly && allowedExtensions.length) {
+      // Theirs: a leg of theirs was answered, or nobody's was. The answered-legs scan is
+      // bounded by the same window as the list.
+      const parts: string[] = [];
+      const params: Params = [];
+      for (const [sql, p] of datedTerms(allowedExtensions.map(pyStr), extPeriods, cdrExtensionMatch)) {
+        parts.push(sql);
+        params.push(...p);
+      }
+      // linkedid IS NOT NULL: one NULL in a NOT IN list makes it match nothing.
+      const answeredWhere = [...subConds, PARTY_ANSWERED_SQL, 'linkedid IS NOT NULL'].join(' AND ');
+      out.conditions.push(
+        `(first_leg.linkedid IN (SELECT linkedid FROM cdr WHERE (${parts.join(' OR ')}) AND disposition = 'ANSWERED')` +
+          ` OR first_leg.linkedid NOT IN (SELECT linkedid FROM cdr WHERE ${answeredWhere}))`,
+      );
+      out.params.push(...params, ...subParams);
+    }
   }
   if (opts.excludeSupervision) out.conditions.push('NOT ' + SUPERVISION_FIRST_LEG_SQL);
   return out;

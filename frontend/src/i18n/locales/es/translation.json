@@ -1557,6 +1557,7 @@
       "other": "Sin conectar",
       "otherHint": "El otro extremo no contestó, estaba ocupado o inaccesible, o la línea falló",
       "missedHint": "Sonó para este agente y no la atendió, incluidas las que respondió un compañero",
+      "missedHintMine": "Sonó para ti y nadie la atendió: el cliente colgó o dejó de sonar",
       "number": "Número",
       "takenBy": "Atendida por {{id}}",
       "callCount_one": "{{count}} llamada",

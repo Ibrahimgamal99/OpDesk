@@ -159,7 +159,9 @@ export function AgentCallsView({ agent, dateRange, mine = false }: { agent: stri
                   <th className="sticky">{t('fields.direction', 'Direction')}</th>
                   <th className="num">{t('analytics.agentCalls.calls', 'Calls')}</th>
                   <th className="num">{t('metrics.answered')}</th>
-                  <th className="num" title={t('analytics.agentCalls.missedHint', 'Rang this agent and they did not take it, including calls a colleague answered')}>
+                  <th className="num" title={mine
+                    ? t('analytics.agentCalls.missedHintMine', 'Rang you and nobody answered: the caller gave up or the call rang out')
+                    : t('analytics.agentCalls.missedHint', 'Rang this agent and they did not take it, including calls a colleague answered')}>
                     {t('metrics.missed')}
                   </th>
                   <th className="num" title={t('analytics.agentCalls.otherHint', 'The other end never picked up, was busy or unreachable, or the line failed')}>

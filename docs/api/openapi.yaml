@@ -22,9 +22,11 @@ info:
     the group, each queue for the time it was linked), queues and extensions (from the
     day they were assigned); agents their own extension, from the day it was given to them.
     A single call outside that scope is `403`; a shared queue's call another team answered
-    is listed with `masked: true` and no caller, agent or recording. A call the viewer's
-    extension only rang on (someone outside their scope answered) is listed with
-    `recording_hidden: true` and no recording or QoS; its recording and VAD are `403`.
+    is listed with `masked: true` and no caller, agent or recording. An agent never sees a
+    call a colleague answered after it rang them (only their own calls, and the missed and
+    abandoned ones). For a supervisor, a call their agent only rang on (someone outside
+    their scope answered) is listed with `recording_hidden: true` and no recording or QoS;
+    its recording and VAD are `403`.
 
     This spec covers the supported integration contract plus the routes the web app's
     settings pages use. The NestJS backend additionally serves documentation for every

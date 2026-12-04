@@ -395,3 +395,28 @@ describe('linkedidsWithExtensions', () => {
     expect(q.mock.calls.map((c) => c[1].length - 3)).toEqual([2000, 2000, 500]);
   });
 });
+
+describe('an agent\'s own history (handledOnly)', () => {
+  beforeEach(() => q.mockReset().mockResolvedValue([]));
+
+  it('keeps calls a leg of theirs answered, or nobody did; not one a colleague took', async () => {
+    await getCallLogFromDb({ dateFrom: '2026-12-01', dateTo: '2026-12-04', allowedExtensions: ['201'], handledOnly: true, limit: 10 });
+    const [sql, params] = q.mock.calls[q.mock.calls.length - 1];
+    expect(sql).toMatch(/first_leg\.linkedid IN \(SELECT linkedid FROM cdr WHERE \(.*\) AND disposition = 'ANSWERED'\) OR first_leg\.linkedid NOT IN \(SELECT linkedid FROM cdr WHERE calldate >= \? AND calldate < DATE_ADD\(\?, INTERVAL 2 DAY\) AND disposition = 'ANSWERED' AND dstchannel <> '' AND linkedid IS NOT NULL\)/s);
+    expect(params.filter((p: unknown) => p === '201').length).toBe(6); // any leg + answered leg: channel, dstchannel, src each
+    expect(params).toEqual(expect.arrayContaining(['2026-12-01', '2026-12-04']));
+  });
+
+  it('is off for everyone else', async () => {
+    await getCallLogFromDb({ dateFrom: '2026-12-01', dateTo: '2026-12-04', allowedExtensions: ['201'], limit: 10 });
+    const [sql] = q.mock.calls[q.mock.calls.length - 1];
+    expect(sql).not.toContain('NOT IN (SELECT linkedid');
+  });
+
+  it('the count uses the same predicate', async () => {
+    q1.mockReset().mockResolvedValue({ total: 0 });
+    await getCallLogCountFromDb({ dateFrom: '2026-12-01', dateTo: '2026-12-04', allowedExtensions: ['201'], handledOnly: true });
+    const [sql] = q1.mock.calls[q1.mock.calls.length - 1];
+    expect(sql).toContain("dstchannel <> '' AND linkedid IS NOT NULL");
+  });
+});

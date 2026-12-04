@@ -1556,6 +1556,7 @@
       "other": "Not connected",
       "otherHint": "The other end never picked up, was busy or unreachable, or the line failed",
       "missedHint": "Rang this agent and they did not take it, including calls a colleague answered",
+      "missedHintMine": "Rang you and nobody answered: the caller gave up or the call rang out",
       "number": "Number",
       "takenBy": "Taken by {{id}}",
       "callCount_one": "{{count}} call",

@@ -395,6 +395,7 @@ export class AnalyticsController {
       status: qStr(q, 'status', null),
       page: Math.max(1, qInt(q, 'page', 1)),
       pageSize: Math.min(200, Math.max(1, qInt(q, 'page_size', 50))),
+      own: true,
     }));
   }
 
