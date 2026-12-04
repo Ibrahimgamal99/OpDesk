@@ -8,10 +8,12 @@ jest.mock(
     groupNameExists: jest.fn(),
     createGroup: jest.fn(),
     updateGroup: jest.fn(),
-    setGroupAgents: jest.fn(),
-    setGroupQueues: jest.fn(),
-    setGroupUsers: jest.fn(),
-    deleteGroup: jest.fn(),
+    setGroupAgents: jest.fn(async () => true),
+    setGroupQueues: jest.fn(async () => true),
+    archiveGroup: jest.fn(),
+    moveAgent: jest.fn(async () => true),
+    currentAgentGroups: jest.fn(async () => new Map()),
+    agentGroupHistory: jest.fn(async () => []),
   }));
 // pushScopeRefresh behind a getter, so one test can take it away.
 const mockScope: { push: jest.Mock | undefined } = { push: jest.fn(async () => undefined) };
@@ -33,7 +35,7 @@ const ctl = new GroupsController();
 const req = (over: Record<string, unknown> = {}) => ({ params: {}, query: {}, body: {}, principal: { id: 1, role: 'admin' }, ...over }) as never;
 const mocked = (fn: unknown) => fn as jest.Mock;
 const refresh = () => mockScope.push as jest.Mock;
-const GROUP = { id: 5, name: 'Sales', agent_extensions: ['100'], queues: [], user_ids: [] };
+const GROUP = { id: 5, name: 'Sales', agent_extensions: ['100'], queues: [], supervisors: [], conflicts: [] };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -52,14 +54,17 @@ test('list and get', async () => {
 describe('create', () => {
   test('sets the non-empty memberships and refreshes live scopes', async () => {
     mocked(dbm.createGroup).mockResolvedValue(5);
-    const out = await ctl.apiCreateGroup(req({ body: { name: ' Sales ', agent_extensions: ['100'], queue_extensions: [], user_ids: [] } }));
+    mocked(dbm.currentAgentGroups).mockResolvedValueOnce(new Map([['100', [3]]]));
+    const r = req({ body: { name: ' Sales ', agent_extensions: ['100'], queue_extensions: [] } });
+    const out = await ctl.apiCreateGroup(r);
     expect(out).toEqual(GROUP);
     expect(dbm.createGroup).toHaveBeenCalledWith('Sales');
-    expect(dbm.setGroupAgents).toHaveBeenCalledWith(5, ['100']);
-    // An empty queue list is skipped on create (FastAPI tested truthiness); user_ids [] is applied.
+    expect(dbm.setGroupAgents).toHaveBeenCalledWith(5, ['100'], 1);
+    // An empty queue list is skipped on create.
     expect(dbm.setGroupQueues).not.toHaveBeenCalled();
-    expect(dbm.setGroupUsers).toHaveBeenCalledWith(5, []);
     expect(refresh()).toHaveBeenCalled();
+    // The agent came from group 3: the audit row says so.
+    expect((r as { auditDetail?: Record<string, unknown> }).auditDetail?.moved_from_groups).toEqual([3]);
   });
 
   test('blank name 400', async () => {
@@ -80,10 +85,9 @@ describe('create', () => {
 
 describe('update', () => {
   test('lists sent replace membership, absent ones stay', async () => {
-    await ctl.apiUpdateGroup(req({ params: { group_id: '5' }, body: { queue_extensions: [], user_ids: [3] } }));
+    await ctl.apiUpdateGroup(req({ params: { group_id: '5' }, body: { queue_extensions: [] } }));
     expect(dbm.setGroupAgents).not.toHaveBeenCalled();
-    expect(dbm.setGroupQueues).toHaveBeenCalledWith(5, []);
-    expect(dbm.setGroupUsers).toHaveBeenCalledWith(5, [3]);
+    expect(dbm.setGroupQueues).toHaveBeenCalledWith(5, [], 1);
     expect(dbm.updateGroup).not.toHaveBeenCalled();
   });
 
@@ -105,17 +109,24 @@ describe('update', () => {
   });
 });
 
-test('delete: ok, or 404 for an unknown or auto group', async () => {
-  mocked(dbm.deleteGroup).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+test('delete archives: ok, 409 while it has agents, 404 unknown', async () => {
+  mocked(dbm.archiveGroup).mockResolvedValueOnce('ok').mockResolvedValueOnce('has_agents').mockResolvedValueOnce('missing');
   mocked(dbm.getGroup).mockResolvedValueOnce({ id: 5, name: 'Sales' });
   const r = req({ params: { group_id: '5' } });
   expect(await ctl.apiDeleteGroup(r)).toEqual({ ok: true });
-  // What the delete took away, for the audit row.
-  expect((r as { auditDetail?: unknown }).auditDetail).toEqual({ deleted: { id: 5, name: 'Sales' } });
-  await expect(ctl.apiDeleteGroup(req({ params: { group_id: '5' } }))).rejects.toMatchObject({
-    status: 404,
-    message: 'Group not found or cannot delete',
-  });
+  expect((r as { auditDetail?: unknown }).auditDetail).toEqual({ archived: { id: 5, name: 'Sales' } });
+  await expect(ctl.apiDeleteGroup(req({ params: { group_id: '5' } }))).rejects.toMatchObject({ status: 409 });
+  await expect(ctl.apiDeleteGroup(req({ params: { group_id: '5' } }))).rejects.toMatchObject({ status: 404 });
+});
+
+test('move one agent: to a group, to no group; an unknown group is a 404', async () => {
+  const r = req({ params: { extension: '100' }, body: { group_id: 5 } });
+  expect(await ctl.apiMoveAgent(r)).toEqual({ ok: true, extension: '100', group_id: 5 });
+  expect(dbm.moveAgent).toHaveBeenCalledWith('100', 5, 1);
+  await ctl.apiMoveAgent(req({ params: { extension: '100' }, body: { group_id: null } }));
+  expect(dbm.moveAgent).toHaveBeenLastCalledWith('100', null, 1);
+  mocked(dbm.getGroup).mockResolvedValueOnce(null);
+  await expect(ctl.apiMoveAgent(req({ params: { extension: '100' }, body: { group_id: 9 } }))).rejects.toMatchObject({ status: 404 });
 });
 
 test('without pushScopeRefresh: connection scopes are re-resolved and state re-broadcast', async () => {
@@ -140,7 +151,7 @@ test('without pushScopeRefresh: connection scopes are re-resolved and state re-b
 
 test('every route is admin only', () => {
   const proto = GroupsController.prototype as unknown as Record<string, object>;
-  for (const name of ['apiListGroups', 'apiGetGroup', 'apiCreateGroup', 'apiUpdateGroup', 'apiDeleteGroup']) {
+  for (const name of ['apiListGroups', 'apiGetGroup', 'apiCreateGroup', 'apiUpdateGroup', 'apiDeleteGroup', 'apiMoveAgent', 'apiAgentHistory']) {
     expect(Reflect.getMetadata(AUTH_POLICY, proto[name])).toBe('admin');
   }
 });

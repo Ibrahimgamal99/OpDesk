@@ -109,19 +109,73 @@ export function auditEntity(path: string): [string, string | null] {
   return [entityType, entityId];
 }
 
-/** Express middleware: writes the audit row once the response has finished with a 2xx. */
+/** Who did something: the actor label (extension, else username) and user id of a principal or a WS scope. */
+interface Actor {
+  extension?: string | null;
+  username?: string | null;
+  id?: number | null;
+  user_id?: number | null;
+}
+
+/**
+ * Write one audit row for something the mutation middleware does not see: a read that must
+ * be accounted for (recording played or downloaded, an export), a live action over the
+ * WebSocket, a refused attempt. Fire-and-forget: a failed write is logged, never thrown.
+ */
+export function recordAudit(
+  action: string,
+  entityType: string,
+  actor: Actor | null | undefined,
+  opts: { entityId?: string | null; summary?: string | null; ip?: string | null; detail?: unknown } = {},
+): void {
+  let detail: string | null = null;
+  try {
+    detail = auditDetailText(opts.detail);
+  } catch {
+    detail = null;
+  }
+  const userId = actor ? (typeof actor.id === 'number' ? actor.id : typeof actor.user_id === 'number' ? actor.user_id : null) : null;
+  insertAuditLog(action, entityType, {
+    actorExt: actor ? actor.extension || actor.username || null : null,
+    actorUserId: userId,
+    entityId: opts.entityId ? String(opts.entityId).slice(0, 64) : null,
+    summary: opts.summary ?? null,
+    ip: opts.ip ?? null,
+    detail,
+  }).catch((e: unknown) => log.error('audit log write failed: %s (audit record lost)', e, e));
+}
+
+/** recordAudit for the principal of an HTTP request. */
+export function auditRequest(req: Request, action: string, entityType: string, entityId: string | null, detail?: unknown): void {
+  recordAudit(action, entityType, principalOf(req), { entityId, summary: `${req.method} ${req.path}`, ip: clientHost(req), detail });
+}
+
+/**
+ * Express middleware: writes the audit row once the response has finished -- a 2xx mutation,
+ * or any refused request (403) of a signed-in user or API key, read or write: someone asking
+ * for a call, recording or action outside their scope.
+ */
 export function auditMutations(req: Request, res: Response, next: NextFunction): void {
   const method = req.method;
   const path = req.path;
-  if (!(method in AUDIT_ACTIONS) || !path.startsWith('/api/') || auditSkip(path)) {
+  if (!path.startsWith('/api/') || auditSkip(path)) {
     next();
     return;
   }
   res.on('finish', () => {
-    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    const principal = principalOf(req);
     const [entityType, entityId] = auditEntity(path);
     if (!entityType) return;
-    const principal = principalOf(req);
+    if (res.statusCode === 403) {
+      if (principal) recordAudit('denied', entityType, principal, { entityId, summary: `${method} ${path}`, ip: clientHost(req) });
+      return;
+    }
+    // Exports (CSV / XLSX of calls, analytics, reports) are reads that take data out: each one is recorded.
+    if (method === 'GET' && /\/export(\/|$)/.test(path) && res.statusCode >= 200 && res.statusCode < 300) {
+      recordAudit('export', entityType, principal, { entityId, summary: `${method} ${path}`, ip: clientHost(req), detail: { query: req.query } });
+      return;
+    }
+    if (!(method in AUDIT_ACTIONS) || res.statusCode < 200 || res.statusCode >= 300) return;
     // Actor label: the extension, else the username (an admin without one, or apikey:<name>).
     const actorExt = principal ? principal.extension || principal.username || null : null;
     const actorUserId = principal ? principal.id : null;

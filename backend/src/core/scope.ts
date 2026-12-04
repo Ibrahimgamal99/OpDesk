@@ -3,17 +3,21 @@
  *
  * Two scopes, deliberately different:
  *
- *   HISTORY  call log, recordings, journey, VAD, notifications, analytics.
- *            admin / API key: everything (null).
- *            supervisor:      the agent extensions and queues of the groups they belong to.
+ *   HISTORY  call log, recordings, journey, VAD, notifications, analytics. Dated: each
+ *            extension and queue comes with the periods it is in scope, and a call leg
+ *            counts only when it started inside one (core/security loads them).
+ *            admin / API key: everything (null), unless the key was limited.
+ *            supervisor:      what their grants cover (groups, queues, extensions), own ext.
  *            agent:           their OWN extension only. Group membership lets a team see each
  *                             other work; it does not let one agent read another's call record.
  *
  *   LIVE     Extensions / Queues / Active-calls panels and every WS state frame.
  *            admin / API key: everything (null).
- *            supervisor:      same lists as history.
- *            agent:           own extension + every agent extension and queue of every group the
- *                             agent belongs to (through their account or their extension).
+ *            supervisor:      what their grants cover now.
+ *            agent:           own extension + their current team, colleagues as presence only.
+ *
+ *   CONTROL  state changes and call control: admin any; supervisor the grants that allow
+ *            control; agent their own extension.
  *
  * `null` always means unrestricted; an empty list means nothing. Functions accept either a
  * request Principal or a WS ConnectionScope (both carry the same keys).
@@ -22,6 +26,78 @@
 import { HttpError } from '../api/http-error';
 import type { Row } from '../db/pool';
 import { extFromInterface } from './member-interface';
+import { isoformat } from './py';
+
+// ---------------------------------------------------------------------------
+// Periods (dated scope)
+// ---------------------------------------------------------------------------
+
+/** A period as local 'YYYY-MM-DD HH:MM:SS' strings, [from, to); null = unbounded on that side. */
+export type Period = [from: string | null, to: string | null];
+
+/**
+ * The periods behind a principal's history lists. A queue in `queue_full` was granted directly
+ * (the whole queue); any other queue comes through a group, so a call there that an agent
+ * outside the scope answered is counted but not shown.
+ */
+export interface HistoryWindows {
+  ext: Record<string, Period[]>;
+  queue: Record<string, Period[]>;
+  queue_full: string[];
+}
+
+/** A DATETIME (Date or string) as 'YYYY-MM-DD HH:MM:SS'; null for nothing. */
+export function sqlTs(v: unknown): string | null {
+  if (v === null || v === undefined || v === '') return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : isoformat(v, ' ').slice(0, 19);
+  return String(v).replace('T', ' ').slice(0, 19);
+}
+
+/** Whether `at` falls in one of the periods. No periods known = no time limit. */
+export function periodsCover(periods: Period[] | null | undefined, at: unknown): boolean {
+  if (!periods) return true;
+  const t = sqlTs(at);
+  return periods.some(([from, to]) => (t === null ? !from && !to : (!from || t >= from) && (!to || t < to)));
+}
+
+/** True when none of the periods limits anything (the usual case: nobody moved). */
+export function isUnbounded(periods: Period[] | null | undefined): boolean {
+  return !periods || periods.some(([from, to]) => !from && !to);
+}
+
+// A history list may carry the periods of its keys (analytics passes the lists through many
+// layers; the periods travel with them instead of through every signature).
+const PERIODS = Symbol('periods');
+const FULL = Symbol('fullQueues');
+type WithPeriods = string[] & { [PERIODS]?: Record<string, Period[]>; [FULL]?: string[] };
+
+/**
+ * `list` carrying `periods` and, for a queue list, the directly granted (whole) queues. Not
+ * copied by spread or map: read them before copying.
+ */
+export function withPeriods(list: string[], periods: Record<string, Period[]> | null | undefined, full?: string[] | null): string[] {
+  if (periods) Object.defineProperty(list, PERIODS, { value: periods, enumerable: false });
+  if (full) Object.defineProperty(list, FULL, { value: full, enumerable: false });
+  return list;
+}
+
+/** The whole-queue grants a queue list carries; null = every queue in it is whole. */
+export function fullQueuesOf(list: readonly unknown[] | null | undefined): string[] | null {
+  return (list as WithPeriods | null | undefined)?.[FULL] ?? null;
+}
+
+/** The periods a history list carries, if any. */
+export function periodsOf(list: readonly unknown[] | null | undefined): Record<string, Period[]> | null {
+  return (list as WithPeriods | null | undefined)?.[PERIODS] ?? null;
+}
+
+/** `key` is in the history list at time `at` (null list = unrestricted). */
+export function inScopeAt(list: readonly unknown[] | null | undefined, key: unknown, at: unknown): boolean {
+  if (list === null || list === undefined) return true;
+  const k = String(key ?? '').trim();
+  if (!list.map(String).includes(k)) return false;
+  return periodsCover(periodsOf(list)?.[k], at);
+}
 
 /** The keys the rules read: a Principal or a ws-manager ConnectionScope. */
 export interface ScopeLike {
@@ -32,11 +108,16 @@ export interface ScopeLike {
   allowed_queue_names?: string[] | null;
   live_agent_extensions?: string[] | null;
   live_queue_names?: string[] | null;
+  history_windows?: HistoryWindows | null;
+  control_agent_extensions?: string[] | null;
+  presence_only?: boolean;
 }
 
-/** Admins and API keys (role admin with null lists) see everything. */
+/** Admins, and API keys the admin did not limit (null lists), see everything. */
 export function isUnrestricted(p: ScopeLike | null | undefined): boolean {
-  return Boolean(p && (p.role === 'admin' || p.api_key));
+  if (!p) return false;
+  if (p.api_key) return p.allowed_agent_extensions === null || p.allowed_agent_extensions === undefined;
+  return p.role === 'admin';
 }
 
 function asList(v: string[] | null | undefined): string[] | null {
@@ -49,26 +130,36 @@ function asList(v: string[] | null | undefined): string[] | null {
 // History
 // ---------------------------------------------------------------------------
 
-/** Extensions whose call history `p` may read. null = no filter. */
+/**
+ * Extensions whose call history `p` may read. null = no filter. The list carries the periods
+ * (periodsOf): an extension's calls are theirs only when the leg started inside one of them.
+ */
 export function historyExtensions(p: ScopeLike): string[] | null {
   if (isUnrestricted(p)) return null;
-  if (p.role === 'agent') {
+  const periods = p.history_windows?.ext ?? null;
+  if (p.role === 'agent' && !periods) {
     const ext = String(p.extension ?? '').trim();
     return ext ? [ext] : [];
   }
-  return asList(p.allowed_agent_extensions);
+  return withPeriods(periods ? Object.keys(periods) : (asList(p.allowed_agent_extensions) ?? []), periods);
 }
 
-/** Queues whose history `p` may read. null = no filter; agents get none. */
+/** Queues whose history `p` may read (with their periods). null = no filter; agents get none. */
 export function historyQueues(p: ScopeLike): string[] | null {
   if (isUnrestricted(p)) return null;
   if (p.role === 'agent') return [];
-  return asList(p.allowed_queue_names);
+  const periods = p.history_windows?.queue ?? null;
+  return withPeriods(periods ? Object.keys(periods) : (asList(p.allowed_queue_names) ?? []), periods, p.history_windows?.queue_full ?? null);
 }
 
-export function canSeeExtensionHistory(p: ScopeLike, ext: unknown): boolean {
-  const allowed = historyExtensions(p);
-  return allowed === null || allowed.includes(String(ext ?? '').trim());
+/** Directly granted queues (whole queue); null = all. */
+export function fullQueues(p: ScopeLike): string[] | null {
+  if (isUnrestricted(p)) return null;
+  return p.history_windows?.queue_full ?? (p.role === 'agent' ? [] : (asList(p.allowed_queue_names) ?? []));
+}
+
+export function canSeeExtensionHistory(p: ScopeLike, ext: unknown, at: unknown = null): boolean {
+  return inScopeAt(historyExtensions(p), ext, at);
 }
 
 /**
@@ -101,26 +192,34 @@ export function legExtensions(leg: Row): Set<string> {
  *
  * Those endpoints take a call id straight from the client; filtering only the list would
  * let anyone holding an id read any call. Passes when some leg's src/dst/channel/dstchannel
- * extension is in scope. No legs (call not found) is a denial for scoped users, never a
- * fall-through.
+ * extension is in scope and the leg started inside that extension's period. No legs (call not
+ * found) is a denial for scoped users, never a fall-through.
  */
 export function assertCallVisible(p: ScopeLike, legs: Row[]): void {
+  if (callVisible(p, legs)) return;
+  throw new HttpError(403, 'Not allowed to view this call');
+}
+
+/** Whether `p` may open this call (see assertCallVisible). */
+export function callVisible(p: ScopeLike, legs: Row[]): boolean {
   const allowed = historyExtensions(p);
-  if (allowed === null) return;
-  const set = new Set(allowed);
+  if (allowed === null) return true;
   for (const leg of legs || []) {
-    for (const ext of legExtensions(leg)) if (set.has(ext)) return;
+    for (const ext of legExtensions(leg)) if (inScopeAt(allowed, ext, leg.calldate)) return true;
   }
   // A call that entered one of the supervisor's queues is theirs, answered or not (an
-  // abandoned caller reached no agent): the same rule as the Call History list.
-  const queues = new Set(historyQueues(p) ?? []);
-  if (queues.size) {
-    for (const leg of legs || []) {
-      const inQueue = String(leg.lastapp ?? '') === 'Queue' || String(leg.dcontext ?? '') === 'ext-queues';
-      if (inQueue && queues.has(String(leg.dst ?? ''))) return;
-    }
+  // abandoned caller reached no agent): the same rule as the Call History list. Through a
+  // group's queue, a call an agent outside the scope answered is only counted, not opened.
+  const queues = historyQueues(p) ?? [];
+  if (!queues.length) return false;
+  const full = new Set(fullQueues(p) ?? []);
+  const answered = (legs || []).some((l) => String(l.disposition ?? '').toUpperCase() === 'ANSWERED' && channelExtension(l.dstchannel) !== null);
+  for (const leg of legs || []) {
+    const inQueue = String(leg.lastapp ?? '') === 'Queue' || String(leg.dcontext ?? '') === 'ext-queues';
+    const q = String(leg.dst ?? '');
+    if (inQueue && inScopeAt(queues, q, leg.calldate) && (full.has(q) || !answered)) return true;
   }
-  throw new HttpError(403, 'Not allowed to view this call');
+  return false;
 }
 
 /**
@@ -130,7 +229,41 @@ export function assertCallVisible(p: ScopeLike, legs: Row[]): void {
 export function analyticsScope(p: ScopeLike): [string[] | null, string[] | null] {
   if (p.role === 'agent' && !p.api_key) throw new HttpError(403, 'Agents do not have access to analytics');
   if (isUnrestricted(p)) return [null, null];
-  return [asList(p.allowed_queue_names) ?? [], asList(p.allowed_agent_extensions) ?? []];
+  return [historyQueues(p) ?? [], historyExtensions(p) ?? []];
+}
+
+// ---------------------------------------------------------------------------
+// Control
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether `p` may act on extension `ext`: change its state (break, DND, queue login), hang up,
+ * transfer or take over its calls, dial from it. Admin: any. Everyone: their own. Supervisor
+ * (or a limited API key): the extensions of their assignments that allow control -- a view-only
+ * assignment shows and lets them listen, never act. Agents: only their own.
+ */
+export function canControlExtension(p: ScopeLike | null | undefined, ext: unknown): boolean {
+  if (!p) return false;
+  const e = String(ext ?? '').trim();
+  if (!e) return false;
+  if (isUnrestricted(p)) return true;
+  const own = String(p.extension ?? '').trim();
+  if (own && own === e) return true;
+  if (p.role === 'agent' && !p.api_key) return false;
+  // A scope built without a control list (never loaded) controls what it sees live.
+  const list = p.control_agent_extensions === undefined ? liveExtensions(p) : p.control_agent_extensions;
+  return list === null || list.map(String).includes(e);
+}
+
+/** The extensions `p` may act on (null = any). */
+export function controlExtensions(p: ScopeLike): string[] | null {
+  if (isUnrestricted(p)) return null;
+  const list = p.control_agent_extensions === undefined ? liveExtensions(p) : p.control_agent_extensions;
+  if (list === null) return null;
+  const out = list.map(String);
+  const own = String(p.extension ?? '').trim();
+  if (own && !out.includes(own)) out.unshift(own);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -189,6 +322,45 @@ function valuesOf(obj: unknown): unknown[] {
   return isDict(obj) ? Object.values(obj) : [];
 }
 
+const PRESENCE_EXTENSION_KEYS = ['extension', 'name', 'status', 'dnd'];
+const PRESENCE_AGENT_KEYS = ['extension', 'state', 'reason_code', 'is_agent', 'queue_logged_in', 'dnd', 'signed_off'];
+const QUEUE_SUMMARY_KEYS = ['extension', 'name', 'calls_waiting', 'longest_wait_secs', 'sla_secs'];
+
+function onlyKeys(v: unknown, keys: string[]): unknown {
+  if (!isDict(v)) return v;
+  const out: Dict = {};
+  for (const k of keys) if (k in v) out[k] = v[k];
+  return out;
+}
+
+/**
+ * An agent's view of their team: colleagues as presence only (state, break reason, DND) --
+ * no caller, no contact name, no call details or timers -- and queues as the waiting count and
+ * longest wait, with no waiting caller and no other member. Their own extension stays whole.
+ * Done here, on the server, so none of it ever reaches the browser.
+ */
+function presenceOnly(out: Dict, own: string): void {
+  const mine = (k: string) => !!own && k === own;
+  const memberMine = (iface: unknown) => mine(extFromInterface(String(iface ?? '')));
+  const mapValues = (obj: unknown, fn: (k: string, v: unknown) => unknown): unknown => {
+    if (obj instanceof Map) return new Map([...obj].map(([k, v]) => [k, fn(String(k), v)]));
+    if (!isDict(obj)) return obj;
+    return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, fn(k, v)]));
+  };
+  if ('extensions' in out) out.extensions = mapValues(out.extensions, (k, v) => (mine(k) ? v : onlyKeys(v, PRESENCE_EXTENSION_KEYS)));
+  if ('agent_states' in out) out.agent_states = mapValues(out.agent_states, (k, v) => (mine(k) ? v : onlyKeys(v, PRESENCE_AGENT_KEYS)));
+  if ('active_calls' in out) out.active_calls = pickKeys(out.active_calls, (k) => mine(k));
+  if ('queue_entries' in out) out.queue_entries = {};
+  if ('queue_members' in out) out.queue_members = pickKeys(out.queue_members, (_k, v) => isDict(v) && memberMine(v.interface));
+  if ('queues' in out) {
+    out.queues = mapValues(out.queues, (_k, q) => {
+      if (!isDict(q)) return q;
+      const members = isDict(q.members) ? pickKeys(q.members, (iface) => memberMine(iface)) : {};
+      return { ...(onlyKeys(q, QUEUE_SUMMARY_KEYS) as Dict), members };
+    });
+  }
+}
+
 /**
  * Narrow a live state snapshot (the WS `State`: extensions, active_calls, queues,
  * queue_members, queue_entries, agent_states, stats) to what `p` may see live. Keys keyed
@@ -199,7 +371,7 @@ function valuesOf(obj: unknown): unknown[] {
 export function filterLiveState<T extends Dict>(p: ScopeLike, state: T): T {
   const exts = liveExtensions(p);
   const queues = liveQueues(p);
-  if (exts === null && queues === null) return state;
+  if (exts === null && queues === null && !p.presence_only) return state;
   const extOk = (k: string) => exts === null || exts.includes(k);
   const queueOk = (k: unknown) => queues === null || queues.includes(String(k ?? ''));
   const out: Dict = { ...state };
@@ -221,6 +393,7 @@ export function filterLiveState<T extends Dict>(p: ScopeLike, state: T): T {
   }
   if ('queue_members' in out) out.queue_members = pickKeys(out.queue_members, (_k, v) => isDict(v) && queueOk(v.queue) && memberOk(v.interface));
   if ('queue_entries' in out) out.queue_entries = pickKeys(out.queue_entries, (_k, v) => isDict(v) && queueOk(v.queue));
+  if (p.presence_only) presenceOnly(out, String(p.extension ?? '').trim());
   if (isDict(out.stats)) {
     let waiting = 0;
     for (const q of valuesOf(out.queues)) {

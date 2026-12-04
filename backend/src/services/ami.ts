@@ -3317,7 +3317,7 @@ export class AMIExtensionsMonitor {
   // ------------------------------------------------------------------
   // Supervisor: listen / whisper / barge
   // ------------------------------------------------------------------
-  async chanspy(supervisor: string, target: string, options: string, label: string): Promise<boolean> {
+  async chanspy(supervisor: string, target: string, options: string, label: string, supervisorUserId: number | null = null): Promise<boolean> {
     if (!this.connected) return false;
     await this.syncActiveCalls();
     const ch = await this.getActiveChannel(target);
@@ -3358,6 +3358,7 @@ export class AMIExtensionsMonitor {
           targetLinkedid,
           targetExtension: target,
           supervisorExtension: supervisor,
+          supervisorUserId,
           mode,
           spyUniqueid: spyId,
         });
@@ -3375,18 +3376,18 @@ export class AMIExtensionsMonitor {
     return false;
   }
 
-  listenToCall(supervisor: string, target: string): Promise<boolean> {
-    return this.chanspy(supervisor, target, 'qsE', 'Listen');
+  listenToCall(supervisor: string, target: string, supervisorUserId: number | null = null): Promise<boolean> {
+    return this.chanspy(supervisor, target, 'qsE', 'Listen', supervisorUserId);
   }
 
-  async whisperToCall(supervisor: string, target: string): Promise<boolean> {
-    const ok = await this.chanspy(supervisor, target, 'qwsE', 'Whisper');
+  async whisperToCall(supervisor: string, target: string, supervisorUserId: number | null = null): Promise<boolean> {
+    const ok = await this.chanspy(supervisor, target, 'qwsE', 'Whisper', supervisorUserId);
     if (ok) log.info('   (Agent hears you; caller does not)');
     return ok;
   }
 
-  async bargeIntoCall(supervisor: string, target: string): Promise<boolean> {
-    const ok = await this.chanspy(supervisor, target, 'qBsE', 'Barge');
+  async bargeIntoCall(supervisor: string, target: string, supervisorUserId: number | null = null): Promise<boolean> {
+    const ok = await this.chanspy(supervisor, target, 'qBsE', 'Barge', supervisorUserId);
     if (ok) log.info('   (Both parties can hear you)');
     return ok;
   }

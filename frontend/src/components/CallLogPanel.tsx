@@ -918,7 +918,9 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
       // holds the remote party (src inbound, dst outbound — what phone_number
       // resolves to server-side).
       key: 'src', header: t('callLog.table.src'), primary: true,
-      cell: call => <PartyCell number={call.src} name={call.src === call.phone_number ? call.customer_name : null} />,
+      cell: call => call.masked
+        ? <span className="u-fg-muted" title={t('callLog.maskedHint', 'This queue is shared: another team answered this call.')}>{t('callLog.masked', 'Answered by another team')}</span>
+        : <PartyCell number={call.src} name={call.src === call.phone_number ? call.customer_name : null} />,
     },
     {
       key: 'dst', header: t('callLog.table.dest'),
@@ -995,7 +997,8 @@ export function CallLogPanel({ dateRange, onDateRangeChange, tabs }: CallLogPane
       // Every call with a linkedid has a journey: even a single leg says who ended it.
       // The leg count shows only when there is more than one.
       key: 'journey', header: t('callLog.journey.title'),
-      cell: call => call.linkedid ? (
+      // A masked call (another team's) cannot be opened: the server would refuse it.
+      cell: call => call.linkedid && !call.masked ? (
         <button
           type="button"
           className="btn btn-ghost btn-sm"

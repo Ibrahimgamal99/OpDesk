@@ -1395,8 +1395,43 @@ EOF
         SERVICE_STATUS="running the previous version (not restarted)"
         return
     fi
+    # The new version may change the database when it starts: keep a copy of it first.
+    [ "$FRESH_SETUP" != "true" ] && backup_app_db
     systemctl restart opdesk.service
     if wait_for_backend; then SERVICE_STATUS="running"; else SERVICE_STATUS="FAILED (journalctl -u opdesk -n 100)"; fi
+}
+
+# backup_app_db: dump OpDesk's own database (gzip) to /var/backups/opdesk-update-<date>/ before an
+# update restarts the backend, which applies database changes at start. Keeps the last
+# $UPDATE_BACKUPS_KEEP. The app account from backend/.env is used (it owns the database), else
+# root. A failed dump warns and the update goes on: the migrations do not lose data on their own.
+UPDATE_BACKUPS_KEEP=5
+backup_app_db() {
+    local db user host port cnf="$TMPD/dump.cnf" dir file old
+    command_exists mysqldump || { warn "mysqldump not found: no database backup before the update."; return 0; }
+    db=$(env_get "$ENV_FILE" DB_OpDesk); db="${db:-OpDesk}"
+    [[ "$db" =~ ^[A-Za-z0-9_]+$ ]] || { warn "Unexpected DB_OpDesk '$db': no database backup."; return 0; }
+    user=$(env_get "$ENV_FILE" DB_USER)
+    host=$(env_get "$ENV_FILE" DB_HOST); port=$(env_get "$ENV_FILE" DB_PORT)
+    dir="/var/backups/opdesk-update-$(date +%Y%m%d-%H%M%S)"
+    file="$dir/$db.sql.gz"
+    (umask 077; mkdir -p "$dir") || { warn "Cannot create $dir: no database backup."; return 0; }
+    # pipefail in the subshell: a failed mysqldump fails the dump, not just an empty gzip.
+    _dump() ( set -o pipefail; mysqldump --defaults-extra-file="$1" "${@:2}" --single-transaction --quick --no-tablespaces --databases "$db" 2>"$TMPD/dump.err" | gzip > "$file" )
+    if [ -n "$user" ] && _mysql_cnf "$cnf" "$user" "$(env_get "$ENV_FILE" DB_PASSWORD)" \
+        && _dump "$cnf" -h "${host:-localhost}" -P "${port:-3306}" && [ -s "$file" ]; then
+        :
+    elif resolve_mysql_root && _dump "$MYSQL_ROOT_CNF" && [ -s "$file" ]; then
+        :
+    else
+        warn "Could not back up database $db before the update ($(head -c 200 "$TMPD/dump.err" 2>/dev/null))."
+        rm -rf "$dir"
+        return 0
+    fi
+    chmod 600 "$file"
+    info "Database $db backed up to $file"
+    # Only the newest backups stay.
+    for old in $(ls -1dt /var/backups/opdesk-update-* 2>/dev/null | tail -n +$((UPDATE_BACKUPS_KEEP + 1))); do rm -rf "$old"; done
 }
 
 # wait_for_backend: true once the restarted backend answers /health (up to ~2 min: start.sh may

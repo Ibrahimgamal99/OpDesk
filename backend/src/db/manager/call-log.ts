@@ -10,6 +10,7 @@
 
 import { getLogger, pyStr } from '../../core/logger';
 import { isoformat, truthy } from '../../core/py';
+import { isUnbounded, periodsOf, type Period } from '../../core/scope';
 import { callStatus } from '../../services/call-outcomes';
 import { execute, keysetPage, likeEscape, placeholders, query, queryOne } from '../pool';
 import type { KeysetPage, Params, Row, SqlValue } from '../pool';
@@ -56,6 +57,71 @@ function cdrExtensionMatch(extensions: SqlValue[]): [string, Params] {
     'OR ' + channelExtSql('channel') + ' IN (' + ph + ') ' +
     'OR src IN (' + ph + '))';
   return [sql, [...extensions, ...extensions, ...extensions]];
+}
+
+/**
+ * A scope match split by period: keys with no time limit share one term (the usual case,
+ * and exactly the old SQL); keys limited to the same period share a term with
+ * `calldate >= from AND calldate < to` -- calldate of the LEG, so a leg belongs to whoever
+ * owned the extension or queue when it started.
+ */
+export function datedTerms(
+  keys: string[],
+  periods: Record<string, Period[]> | null,
+  match: (keys: SqlValue[]) => [string, Params],
+): Array<[string, Params]> {
+  const unbounded: string[] = [];
+  const buckets = new Map<string, { period: Period; keys: string[] }>();
+  for (const k of keys) {
+    const ps = periods?.[k];
+    if (isUnbounded(ps)) {
+      unbounded.push(k);
+      continue;
+    }
+    for (const period of ps as Period[]) {
+      const id = `${period[0]}|${period[1]}`;
+      const b = buckets.get(id) ?? { period, keys: [] };
+      b.keys.push(k);
+      buckets.set(id, b);
+    }
+  }
+  const out: Array<[string, Params]> = [];
+  if (unbounded.length) out.push(match(unbounded));
+  for (const { period, keys: ks } of buckets.values()) {
+    const [sql, params] = match(ks);
+    const conds: string[] = [];
+    const p: Params = [];
+    if (period[0]) {
+      conds.push('calldate >= ?');
+      p.push(period[0]);
+    }
+    if (period[1]) {
+      conds.push('calldate < ?');
+      p.push(period[1]);
+    }
+    out.push([`(${[...conds, sql].join(' AND ')})`, [...p, ...params]]);
+  }
+  if (!out.length) out.push(['1=0', []]);
+  return out;
+}
+
+/**
+ * Of these calls, the ones with a leg of one of `extensions` that started inside that
+ * extension's periods (the list's own periods, see core/scope withPeriods).
+ */
+export async function linkedidsWithExtensions(linkedids: string[], extensions: readonly unknown[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!linkedids.length || !extensions.length) return out;
+  const terms = datedTerms(extensions.map(pyStr), periodsOf(extensions), cdrExtensionMatch);
+  const sql = terms.map((t) => t[0]).join(' OR ');
+  const params = terms.flatMap((t) => t[1]);
+  const rows = await query(
+    `SELECT DISTINCT linkedid FROM cdr WHERE linkedid IN (${placeholders(linkedids.length)}) AND (${sql})`,
+    [...linkedids, ...params],
+    'cdr',
+  );
+  for (const r of rows) out.add(pyStr(r.linkedid));
+  return out;
 }
 
 // ===========================================================================
@@ -327,7 +393,7 @@ export async function getCallLegs(
   opts: { linkedid?: string | null; uniqueid?: string | null; recordingfile?: string | null } = {},
 ): Promise<Row[]> {
   // lastapp: a ChanSpy leg is supervision, which the controller hides from agents.
-  const cols = 'linkedid, uniqueid, src, dst, channel, dstchannel, lastapp, dcontext';
+  const cols = 'linkedid, uniqueid, calldate, disposition, src, dst, channel, dstchannel, lastapp, dcontext';
   try {
     let lid: string | null = null;
     if (truthy(opts.linkedid) && pyStr(opts.linkedid).trim()) {
@@ -363,14 +429,14 @@ export interface CallLogQuery {
   date?: string | null;
   dateFrom?: string | null;
   dateTo?: string | null;
-  allowedExtensions?: SqlValue[] | null;
+  allowedExtensions?: readonly SqlValue[] | null;
   /**
    * With allowedExtensions: queues whose calls are also in scope, whoever (if anyone) took
    * them. A supervisor runs their queues: a caller who gave up in one never reached an agent,
    * so the extension scope alone dropped every abandoned call from their Call History and
    * reports while the Dashboard counted it. null / [] = none (agents).
    */
-  allowedQueues?: SqlValue[] | null;
+  allowedQueues?: readonly SqlValue[] | null;
   search?: string | null;
   /** Exact Call ID: the call whose linkedid this is. */
   callId?: string | null;
@@ -439,25 +505,34 @@ async function callLogFilter(opts: CallLogQuery): Promise<CallLogFilter> {
   const dateTo = opts.dateTo ?? null;
   const allowedExtensions = opts.allowedExtensions ?? null;
   const allowedQueues = allowedExtensions !== null ? (opts.allowedQueues ?? []).map((q) => pyStr(q)).filter(Boolean) : [];
+  const extPeriods = periodsOf(allowedExtensions);
+  const queuePeriods = periodsOf(opts.allowedQueues);
   const search = truthy(opts.search) ? pyStr(opts.search).trim() : '';
   const out: CallLogFilter = { none: false, subWhere: '', subParams: [], conditions: [], params: [] };
   // The scope as one condition on a linkedid: a leg of an allowed extension, or the call
-  // entered an allowed queue (lastapp Queue, or hung up in the queue's greeting).
+  // entered an allowed queue (lastapp Queue, or hung up in the queue's greeting) -- each only
+  // for legs that started inside the key's periods (dated scope).
   const scopeSql = (): [string, Params] => {
     const parts: string[] = [];
     const params: Params = [];
     if (allowedExtensions && allowedExtensions.length) {
-      const [extSql, extParams] = cdrExtensionMatch(allowedExtensions);
-      parts.push(extSql);
-      params.push(...extParams);
+      for (const [sql, p] of datedTerms(allowedExtensions.map(pyStr), extPeriods, cdrExtensionMatch)) {
+        parts.push(sql);
+        params.push(...p);
+      }
     }
     if (allowedQueues.length) {
-      parts.push(`(dst IN (${placeholders(allowedQueues.length)}) AND (lastapp = 'Queue' OR dcontext = 'ext-queues'))`);
-      params.push(...allowedQueues);
+      const queueMatch = (qs: SqlValue[]): [string, Params] => [
+        `(dst IN (${placeholders(qs.length)}) AND (lastapp = 'Queue' OR dcontext = 'ext-queues'))`,
+        [...qs],
+      ];
+      for (const [sql, p] of datedTerms(allowedQueues, queuePeriods, queueMatch)) {
+        parts.push(sql);
+        params.push(...p);
+      }
     }
     return [parts.length > 1 ? '(' + parts.join(' OR ') + ')' : parts[0], params];
   };
-
   if (allowedExtensions !== null && !allowedExtensions.length && !allowedQueues.length) {
     out.none = true;
     return out;

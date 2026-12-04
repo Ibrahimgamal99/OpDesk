@@ -61,6 +61,8 @@ export interface Queue {
   name: string;
   members: Record<string, { status: string; paused: boolean; membername: string }>;
   calls_waiting: number;
+  /** The longest current wait in seconds (what an agent sees instead of the waiting callers). */
+  longest_wait_secs?: number;
   /** The queue's service-level target in seconds (analytics settings): a wait past it is late. */
   sla_secs?: number;
 }
@@ -91,12 +93,13 @@ export interface AgentStateInfo {
   extension: string;
   state: AgentState;
   reason_code: string | null;
-  /** ISO timestamp (with UTC offset) the state was entered, so a timer survives a reload. Null when offline. */
-  since: string | null;
-  /** Seconds in the current state at snapshot time. */
-  duration_secs: number;
-  linkedid: string | null;
-  queue: string | null;
+  /** ISO timestamp (with UTC offset) the state was entered, so a timer survives a reload. Null when
+   *  offline; absent for a colleague an agent sees as presence only. */
+  since?: string | null;
+  /** Seconds in the current state at snapshot time (absent: presence only). */
+  duration_secs?: number;
+  linkedid?: string | null;
+  queue?: string | null;
   /** False for a plain extension (no queues assigned). */
   is_agent?: boolean;
   /** In its queues right now (queue login is independent of availability). */
@@ -286,6 +289,8 @@ export interface CallLogRecord {
   // Supervision (listen/whisper/barge). `is_supervision` marks the standalone ChanSpy
   // row (hidden by default in the UI); `supervision_count` marks a normal call that
   // was monitored (its journey carries the LISTEN/WHISPER/BARGE events).
+  /** A shared queue's call another team answered: counted, but caller, agent and recording withheld. */
+  masked?: boolean;
   is_supervision?: boolean;
   supervision?: CallSupervisionInfo | null;
   supervision_count?: number | null;
@@ -712,6 +717,8 @@ export interface ApiKey {
   created_at?: string | null;
   /** Present ONLY in the POST /api/api-keys response — the one-time plaintext (opd_…). */
   key?: string;
+  /** Data limit: the groups / queues / extensions the key may read. Empty = all data. */
+  grants?: { type: 'group' | 'queue' | 'extension'; key: string; can_control?: boolean }[];
 }
 
 // ---------------------------------------------------------------------------

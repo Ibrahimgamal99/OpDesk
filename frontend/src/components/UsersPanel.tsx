@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Save, Users, UserPlus, Pencil, Trash2, Shield, Plus, Phone, Eye, EyeOff, Radio, QrCode, Smartphone, Wand2, KeyRound,
+  Save, Users, UserPlus, Pencil, Trash2, Shield, Plus, Phone, Eye, EyeOff, Radio, QrCode, Smartphone, Wand2, KeyRound, List,
 } from 'lucide-react';
 import { MobileSetupQR } from './MobileSetupQR';
 import { generateSipPassword } from './ChangePasswordModal';
@@ -10,7 +10,7 @@ import type { PendingUserFormSnapshot } from '../App';
 import { ApiError, raiseFor } from '../lib/api';
 import {
   Dropdown, SearchInput, matches, prepareQuery, Alert, Page, Toolbar, EmptyState, Badge, Table, Modal, Loading,
-  FormSection, FormRow, FormField, Toggle, useConfirm,
+  FormSection, FormRow, FormField, Toggle, Checkbox, useConfirm,
 } from './ui';
 import type { BadgeTone } from './ui';
 
@@ -24,11 +24,22 @@ export interface OpDeskUser {
   /** Monitor modes (listen, whisper, barge). The API sends only this list; there is no
    *  single `monitor_mode` field. Agents carry an empty list. */
   monitor_modes?: string[];
-  /** Access via groups (agents/queues come from groups). */
+  /** An agent's group (their extension's; more than one = carried over, to settle on the Groups tab). */
   group_ids?: number[];
-  /** Computed from groups for display. */
-  agent_extensions?: string[];
-  queue_names?: string[];
+  /** A supervisor's assignments. */
+  grants?: Grant[];
+}
+
+/** One supervisor assignment: a group, a queue or a single extension; view only without can_control. */
+export interface Grant {
+  type: 'group' | 'queue' | 'extension';
+  key: string;
+  can_control: boolean;
+}
+
+interface QueueOption {
+  extension: string;
+  queue_name: string;
 }
 
 interface GroupOption {
@@ -79,7 +90,14 @@ const EMPTY_FORM = {
   extension: '',
   role: 'supervisor' as Role,
   monitor_modes: ['listen'] as string[],
+  /** A supervisor's assignments: groups, queues, single extensions (ids / extensions). */
   group_ids: [] as string[],
+  queue_keys: [] as string[],
+  ext_keys: [] as string[],
+  /** Assignments that are view only, as `type:key` (the rest may be controlled). */
+  view_only: [] as string[],
+  /** An agent's team: a group id, '' = no group. */
+  group_id: '',
   /**
    * WebRTC on the extension. null until the extension's credentials say (or when they could
    * not be read): the toggle is hidden and nothing is saved, so saving before the answer
@@ -111,6 +129,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
   const [users, setUsers] = useState<OpDeskUser[]>([]);
   const [groups, setGroups] = useState<GroupOption[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
+  const [queues, setQueues] = useState<QueueOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [editingUser, setEditingUser] = useState<OpDeskUser | null>(null);
@@ -165,6 +184,10 @@ export function UsersPanel(props: UsersPanelProps = {}) {
       role: pendingUserForm.role,
       monitor_modes: pendingUserForm.monitor_modes,
       group_ids: pendingUserForm.group_ids,
+      queue_keys: pendingUserForm.queue_keys ?? [],
+      ext_keys: pendingUserForm.ext_keys ?? [],
+      view_only: pendingUserForm.view_only ?? [],
+      group_id: pendingUserForm.group_id ?? '',
       webrtc: null,
       multiDevice: null,
       loaded: { webrtc: null, multiDevice: null },
@@ -180,10 +203,11 @@ export function UsersPanel(props: UsersPanelProps = {}) {
     setLoading(true);
     if (!keepMessage) setMessage(null);
     try {
-      const [usersRes, groupsRes, agentsRes] = await Promise.all([
+      const [usersRes, groupsRes, agentsRes, queuesRes] = await Promise.all([
         fetchWithAuth('/api/settings/users'),
         isSupervisor ? null : fetchWithAuth('/api/settings/groups'),
         isSupervisor ? null : fetchWithAuth('/api/settings/agents'),
+        isSupervisor ? null : fetchWithAuth('/api/settings/queues'),
       ]);
       if (usersRes.ok) {
         const d = await usersRes.json();
@@ -196,6 +220,10 @@ export function UsersPanel(props: UsersPanelProps = {}) {
       if (agentsRes?.ok) {
         const d = await agentsRes.json();
         setAgents(d.agents || []);
+      }
+      if (queuesRes?.ok) {
+        const d = await queuesRes.json();
+        setQueues(d.queues || []);
       }
       if (!usersRes.ok && usersRes.status === 403) {
         setMessage({ type: 'error', text: t('users.adminRequired') });
@@ -242,13 +270,38 @@ export function UsersPanel(props: UsersPanelProps = {}) {
       extension: u.extension || '',
       role: (u.role as Role) || 'supervisor',
       monitor_modes: [...modes],
-      group_ids: (u.group_ids || []).map(String),
+      group_ids: (u.grants || []).filter(g => g.type === 'group').map(g => g.key),
+      queue_keys: (u.grants || []).filter(g => g.type === 'queue').map(g => g.key),
+      ext_keys: (u.grants || []).filter(g => g.type === 'extension').map(g => g.key),
+      view_only: (u.grants || []).filter(g => !g.can_control).map(g => `${g.type}:${g.key}`),
+      group_id: u.role === 'agent' && u.group_ids?.length === 1 ? String(u.group_ids[0]) : '',
       webrtc: null,
       multiDevice: null,
       loaded: { webrtc: null, multiDevice: null },
     });
     setFormOpen(true);
     if (u.extension) void loadExtensionState(u.extension, false);
+  };
+
+  /** The form's assignments as the API takes them. */
+  const formGrants = (): Grant[] => [
+    ...form.group_ids.map(key => ({ type: 'group' as const, key })),
+    ...form.queue_keys.map(key => ({ type: 'queue' as const, key })),
+    ...form.ext_keys.map(key => ({ type: 'extension' as const, key })),
+  ].map(g => ({ ...g, can_control: !form.view_only.includes(`${g.type}:${g.key}`) }));
+
+  /**
+   * A supervisor's assignments, or an agent's team. An agent's team is sent only when it
+   * changed: a save never moves anyone by accident (a move is dated, now).
+   */
+  const scopeBody = (): Record<string, unknown> => {
+    if (form.role === 'supervisor') return { grants: formGrants() };
+    if (form.role !== 'agent' || !form.extension) return {};
+    const before = editingUser?.role === 'agent' && editingUser.group_ids?.length === 1 ? String(editingUser.group_ids[0]) : '';
+    const unchanged = editingUser && form.group_id === before && (editingUser.group_ids?.length ?? 0) <= 1
+      && form.extension === (editingUser.extension || '');
+    if (unchanged || (!editingUser && !form.group_id)) return {};
+    return { group_id: form.group_id ? Number(form.group_id) : null };
   };
 
   const handleCreateOrUpdate = async (e: React.FormEvent) => {
@@ -314,7 +367,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
             role: form.role,
             monitor_modes: form.role === 'agent' ? [] : form.role === 'admin' ? ['listen', 'whisper', 'barge'] : form.monitor_modes,
             password: loginPassword || undefined,
-            group_ids: form.role === 'agent' ? [] : form.group_ids.map(Number),
+            ...scopeBody(),
           }),
         });
         await checkSave(res);
@@ -330,7 +383,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
             extension: form.extension || null,
             role: form.role,
             monitor_modes: form.role === 'agent' ? [] : form.role === 'admin' ? ['listen', 'whisper', 'barge'] : (form.monitor_modes.length ? form.monitor_modes : ['listen']),
-            group_ids: form.role === 'agent' ? [] : form.group_ids.map(Number),
+            ...scopeBody(),
           }),
         });
         await checkSave(res);
@@ -432,13 +485,14 @@ export function UsersPanel(props: UsersPanelProps = {}) {
   const filtered = useMemo(() => {
     const q = prepareQuery(search);
     if (!q) return users;
-    const groupName = (id: number) => groups.find(g => g.id === id)?.name ?? '';
+    const groupNameOf = (id: number) => groups.find(g => g.id === id)?.name ?? '';
     return users.filter(u => matches(q,
       u.username,
       u.name,
       u.extension,
       t(`users.roles.${u.role}`, { defaultValue: u.role }),
-      ...(u.group_ids || []).map(groupName),
+      ...(u.group_ids || []).map(groupNameOf),
+      ...(u.grants || []).filter(g => g.type === 'group').map(g => groupNameOf(Number(g.key))),
     ));
   }, [users, groups, search, t]);
 
@@ -458,17 +512,30 @@ export function UsersPanel(props: UsersPanelProps = {}) {
     );
   }
 
-  const groupCount = (u: OpDeskUser) => u.group_ids?.length ?? 0;
+  const groupName = (id: number | string) => groups.find(g => String(g.id) === String(id))?.name ?? String(id);
+  const queueName = (q: string) => queues.find(x => x.extension === q)?.queue_name || q;
+  /** One line per assignment (supervisor) or the agent's group. */
+  const accessLines = (u: OpDeskUser): string[] => {
+    if (u.role === 'agent') return (u.group_ids || []).map(groupName);
+    return (u.grants || []).map(g => {
+      const what = g.type === 'group' ? groupName(g.key)
+        : g.type === 'queue' ? `${t('users.grant.queue', 'Queue')} ${queueName(g.key)}`
+        : `${t('users.grant.extension', 'Extension')} ${g.key}`;
+      return g.can_control ? what : `${what} · ${t('groups.viewOnly', 'view only')}`;
+    });
+  };
   const accessSummary = (u: OpDeskUser) => {
-    const n = groupCount(u);
-    const groupNames = (u.group_ids || [])
-      .map(gid => groups.find(g => g.id === gid)?.name)
-      .filter(Boolean) as string[];
-    if (n === 0) return { short: t('users.noGroups'), title: t('users.noGroups'), full: [] as string[] };
-    const short = n === 1 ? t('users.oneGroup') : t('users.manyGroups', { count: n });
-    const title = groupNames.length ? groupNames.join(', ') : short;
-    const full = groupNames.length ? groupNames : [short];
-    return { short, title, full };
+    if (u.role === 'admin') return { short: t('users.accessAll', 'Everything'), title: t('users.accessAll', 'Everything'), full: [] as string[] };
+    const full = accessLines(u);
+    const n = full.length;
+    if (n === 0) {
+      const none = u.role === 'agent' ? t('groups.noGroup', 'No group') : t('users.noAccess', 'Nothing assigned');
+      return { short: none, title: none, full };
+    }
+    const short = u.role === 'agent'
+      ? full.join(', ')
+      : n === 1 ? full[0] : t('users.manyAssignments', '{{count}} assignments', { count: n });
+    return { short, title: full.join(', '), full };
   };
 
   return (
@@ -806,12 +873,52 @@ export function UsersPanel(props: UsersPanelProps = {}) {
             </FormRow>
           </FormSection>
 
-          {form.role !== 'agent' && (
+          {form.role === 'admin' && (
             <FormSection title={t('users.access')}>
+              <p className="u-text-sm u-fg-muted">{t('users.groupsHintAdmin')}</p>
+            </FormSection>
+          )}
+
+          {form.role === 'agent' && (
+            <FormSection title={t('users.team', 'Team')}>
+              <FormRow single>
+                <FormField
+                  label={t('users.teamLabel', 'Group')}
+                  hint={form.extension
+                    ? t('users.teamHint', 'One group per agent. A change applies from now on: calls before it stay with the old group.')
+                    : t('users.teamNeedsExtension', 'Link an extension first: an agent belongs to a group through their extension.')}
+                >
+                  <Dropdown
+                    size="md"
+                    value={form.group_id}
+                    onChange={group_id => setForm(f => ({ ...f, group_id }))}
+                    icon={Users}
+                    ariaLabel={t('users.teamLabel', 'Group')}
+                    disabled={!form.extension}
+                    options={[
+                      { value: '', label: t('groups.noGroup', 'No group') },
+                      ...groups.map(g => ({ value: String(g.id), label: g.name })),
+                    ]}
+                  />
+                  {editingUser?.role === 'agent' && (editingUser.group_ids?.length ?? 0) > 1 && (
+                    <p className="u-text-sm u-fg-muted u-mt-1">
+                      {t('users.teamConflict', 'Still in {{list}}: pick one to settle it.', { list: (editingUser.group_ids || []).map(groupName).join(', ') })}
+                    </p>
+                  )}
+                </FormField>
+              </FormRow>
+            </FormSection>
+          )}
+
+          {form.role === 'supervisor' && (
+            <FormSection title={t('users.access')}>
+              <p className="u-text-sm u-fg-muted u-mb-2">
+                {t('users.grantsIntro', 'What this supervisor is responsible for. A group covers its agents and queues (and their calls while they were in it); a queue or an extension assigned here covers it from today.')}
+              </p>
               <FormRow single>
                 <FormField
                   label={t('users.groupsLabel')}
-                  hint={form.role === 'admin' ? t('users.groupsHintAdmin') : t('users.groupsHint')}
+                  hint={t('users.groupsHint')}
                 >
                   <Dropdown multiple size="md"
                     options={groups.map(g => ({ value: String(g.id), label: g.name }))}
@@ -845,6 +952,10 @@ export function UsersPanel(props: UsersPanelProps = {}) {
                               role: form.role,
                               monitor_modes: form.role === 'admin' ? ['listen', 'whisper', 'barge'] : form.monitor_modes,
                               group_ids: form.group_ids,
+                              queue_keys: form.queue_keys,
+                              ext_keys: form.ext_keys,
+                              view_only: form.view_only,
+                              group_id: form.group_id,
                             },
                             newGroupNameForCreate.trim() || undefined
                           );
@@ -857,6 +968,55 @@ export function UsersPanel(props: UsersPanelProps = {}) {
                   )}
                 </FormField>
               </FormRow>
+              <FormRow>
+                <FormField label={t('users.grant.queues', 'Queues')} hint={t('users.grant.queuesHint', 'The whole queue, whoever answers.')}>
+                  <Dropdown multiple size="md"
+                    icon={List}
+                    options={queues.map(q => ({ value: q.extension, label: `${q.extension}${q.queue_name && q.queue_name !== q.extension ? ` ${q.queue_name}` : ''}` }))}
+                    value={form.queue_keys}
+                    onChange={queue_keys => setForm(f => ({ ...f, queue_keys }))}
+                    placeholder={t('users.grant.selectQueues', 'Select queues')}
+                    emptyMessage={t('groups.noQueues')}
+                    ariaLabel={t('users.grant.queues', 'Queues')}
+                  />
+                </FormField>
+                <FormField label={t('users.grant.extensions', 'Single extensions')} hint={t('users.grant.extensionsHint', 'One agent, without their whole group.')}>
+                  <Dropdown multiple size="md"
+                    icon={Phone}
+                    options={agents.map(a => ({ value: a.extension, label: `${a.extension}${a.name !== a.extension ? ` ${a.name}` : ''}` }))}
+                    value={form.ext_keys}
+                    onChange={ext_keys => setForm(f => ({ ...f, ext_keys }))}
+                    placeholder={t('users.grant.selectExtensions', 'Select extensions')}
+                    emptyMessage={t('groups.noAgents')}
+                    ariaLabel={t('users.grant.extensions', 'Single extensions')}
+                  />
+                </FormField>
+              </FormRow>
+              {formGrants().length > 0 && (
+                <FormRow single>
+                  <FormField
+                    label={t('users.grant.control', 'May control')}
+                    hint={t('users.grant.controlHint', 'Unticked = view only: they see it and may listen (per the modes above), but cannot pause, log out, hang up or transfer.')}
+                  >
+                    <div className="u-col u-gap-1">
+                      {formGrants().map(g => {
+                        const k = `${g.type}:${g.key}`;
+                        const label = g.type === 'group' ? groupName(g.key)
+                          : g.type === 'queue' ? `${t('users.grant.queue', 'Queue')} ${queueName(g.key)}`
+                          : `${t('users.grant.extension', 'Extension')} ${g.key}`;
+                        return (
+                          <Checkbox
+                            key={k}
+                            checked={g.can_control}
+                            onChange={on => setForm(f => ({ ...f, view_only: on ? f.view_only.filter(x => x !== k) : [...f.view_only, k] }))}
+                            label={label}
+                          />
+                        );
+                      })}
+                    </div>
+                  </FormField>
+                </FormRow>
+              )}
             </FormSection>
           )}
         </form>

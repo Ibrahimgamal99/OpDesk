@@ -25,6 +25,7 @@ import {
   historyExtensions as scopeHistoryExtensions,
   liveExtensions as scopeLiveExtensions,
   liveQueues as scopeLiveQueues,
+  filterLiveState,
   type ScopeLike,
 } from './scope';
 
@@ -46,6 +47,7 @@ export interface LiveScope {
   allowed_queue_names?: string[] | null;
   live_agent_extensions?: string[] | null;
   live_queue_names?: string[] | null;
+  presence_only?: boolean;
   [key: string]: unknown;
 }
 
@@ -164,10 +166,13 @@ export class AMIEventBridge {
       const scope = manager.getScope(ws) as LiveScope;
       const allowExt = liveExtensions(scope);
       const allowQueues = liveQueues(scope);
-      const key = JSON.stringify([allowExt, allowQueues]);
+      // An agent's colleagues are presence only, so their state differs per own extension.
+      const presence = scope.presence_only ? strip(scope.extension) : null;
+      const key = JSON.stringify([allowExt, allowQueues, presence]);
       let state = cache.get(key);
       if (!state) {
         state = this.buildState(allowExt, allowQueues);
+        if (presence !== null) state = filterLiveState(scope as ScopeLike, state);
         cache.set(key, state);
       }
       await manager.sendPersonal(ws, { type: 'state_update', data: state, timestamp });
@@ -292,7 +297,16 @@ export class AMIEventBridge {
     // A queue's members, for a scoped viewer, are only the agents of their own team: another
     // group's agent who also serves the queue is not theirs to see.
     const memberVisible = (iface: string) => extSet === null || extSet.has(extFromInterface(iface));
-    const queues: Record<string, { extension: string; name: string; members: unknown; calls_waiting: number; sla_secs: number }> = {};
+    // The longest a caller has been waiting in each queue (seconds), for the summary every
+    // viewer gets -- an agent sees this, never the waiting callers themselves.
+    const longestWait = new Map<string, number>();
+    for (const entry of monitor.queueEntries.values()) {
+      const t = entry.entry_time instanceof Date ? entry.entry_time : entry.entry_time ? new Date(String(entry.entry_time)) : null;
+      const w = t && !Number.isNaN(t.getTime()) ? Math.max(0, (Date.now() - t.getTime()) / 1000) : 0;
+      const q = entry.queue || '';
+      if (w > (longestWait.get(q) ?? 0)) longestWait.set(q, w);
+    }
+    const queues: Record<string, { extension: string; name: string; members: unknown; calls_waiting: number; longest_wait_secs: number; sla_secs: number }> = {};
     for (const [queueExt, queueInfo] of monitor.queues) {
       if ((queueExt || '').trim().toLowerCase() === DEFAULT_QUEUE_HIDDEN) continue;
       if (queueSet !== null && !queueSet.has(queueExt)) continue;
@@ -301,6 +315,7 @@ export class AMIEventBridge {
         name: this.queueNames[queueExt] || queueExt,
         members: Object.fromEntries(Object.entries(queueInfo.members || {}).filter(([iface]) => memberVisible(iface))),
         calls_waiting: queueInfo.calls_waiting || 0,
+        longest_wait_secs: Math.round(longestWait.get(queueExt) ?? 0),
         sla_secs: slaThresholdFor(queueExt, this.slaThresholds, this.slaDefaultSecs),
       };
     }

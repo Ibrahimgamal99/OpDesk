@@ -19,13 +19,14 @@ import type { Request } from 'express';
 import { clientHost } from '../api/client-host';
 import { HttpError } from '../api/http-error';
 import { placeholders, query, queryOne, execute } from '../db/pool';
+import { periodOf } from '../db/manager/scope-history';
 import type { Row } from '../db/pool';
 import { env } from './config';
 import { getLogger } from './logger';
 import { logAuthFailure } from './security-log';
 import { nowIso } from './py';
 import { runtime } from './runtime';
-import { filterLiveState, liveExtensions, liveQueues } from './scope';
+import { filterLiveState, liveExtensions, liveQueues, type HistoryWindows, type Period } from './scope';
 import { scopeFromPrincipal } from './ws-manager';
 
 const log = getLogger('core.security');
@@ -50,6 +51,12 @@ export interface Principal {
   // LIVE scope (extensions/queues/active-calls panels and WS frames). null = unrestricted.
   live_agent_extensions: string[] | null;
   live_queue_names: string[] | null;
+  // The periods behind the history lists (null = unrestricted), what they may control
+  // (state changes, hangup, transfer...; null = anything), and whether colleagues are shown
+  // as presence only (agents).
+  history_windows: HistoryWindows | null;
+  control_agent_extensions: string[] | null;
+  presence_only: boolean;
   api_key?: boolean;
   api_key_id?: number | null;
   scopes?: string[];
@@ -70,6 +77,9 @@ export interface UserScope {
   allowed_queue_names: string[] | null;
   live_agent_extensions: string[] | null;
   live_queue_names: string[] | null;
+  history_windows: HistoryWindows | null;
+  control_agent_extensions: string[] | null;
+  presence_only: boolean;
 }
 
 const VALID_MONITOR_MODES = new Set(['listen', 'whisper', 'barge']);
@@ -95,63 +105,113 @@ async function userMonitorModes(userId: number): Promise<string[]> {
   }
 }
 
-/** (agent extensions, queue extensions) reachable through the given groups. */
-async function groupMembers(groupIds: number[]): Promise<[string[], string[]]> {
-  if (!groupIds.length) return [[], []];
-  const ph = placeholders(groupIds.length);
-  const agents = await query(`SELECT DISTINCT agent_ext FROM group_agents WHERE group_id IN (${ph})`, groupIds);
-  const queues = await query(
-    `SELECT DISTINCT q.extension FROM group_queues gq JOIN queues q ON gq.queue_extension = q.extension WHERE gq.group_id IN (${ph})`,
-    groupIds,
-  );
-  return [strList(agents, 'agent_ext'), strList(queues, 'extension')];
+// ---------------------------------------------------------------------------
+// Dated scope (schema.sql "Dated scope"; writers in db/manager/scope-history.ts)
+// ---------------------------------------------------------------------------
+
+/** Everything the dated scope gives one principal. */
+interface LoadedScope {
+  history: HistoryWindows;
+  liveExts: string[];
+  liveQueues: string[];
+  controlExts: string[];
 }
 
-/** get_user_agents_and_queues: the agents and queues of the groups the ACCOUNT belongs to (user_groups). */
-export async function userAgentsAndQueues(userId: number): Promise<[string[], string[]]> {
-  try {
-    const rows = await query('SELECT group_id FROM user_groups WHERE user_id = ?', [userId]);
-    return await groupMembers(rows.map((r) => Number(r.group_id)));
-  } catch (e) {
-    log.warning('Database error get_user_agents_and_queues: %s', e);
-    return [[], []];
-  }
+function addPeriod(map: Record<string, Period[]>, key: unknown, p: Period): void {
+  const k = String(key ?? '').trim();
+  if (!k) return;
+  (map[k] ??= []).push(p);
 }
 
-/**
- * An agent's LIVE reach: every agent extension and queue of every group the agent belongs
- * to, through their account (user_groups) or their extension (group_agents).
- */
-async function agentLiveGroupScope(userId: number, extension: string | null): Promise<[string[], string[]]> {
-  try {
-    const rows = await query(
-      'SELECT group_id FROM user_groups WHERE user_id = ? UNION SELECT group_id FROM group_agents WHERE agent_ext = ?',
-      [userId, extension || ''],
-    );
-    return await groupMembers(rows.map((r) => Number(r.group_id)));
-  } catch (e) {
-    log.warning('Database error loading agent live scope: %s', e);
-    return [[], []];
-  }
+function pushUnique(list: string[], v: unknown): void {
+  const s = String(v ?? '').trim();
+  if (s && !list.includes(s)) list.push(s);
+}
+
+/** The periods a user held their extension; unbounded when no history row exists (never set through OpDesk). */
+async function ownExtensionPeriods(userId: number, extension: string | null): Promise<Record<string, Period[]>> {
+  const out: Record<string, Period[]> = {};
+  const rows = await query('SELECT extension, effective_from, effective_to FROM user_extension_history WHERE user_id = ?', [userId]);
+  for (const r of rows) addPeriod(out, r.extension, periodOf(r));
+  if (extension && !out[extension] && !rows.length) out[extension] = [[null, null]];
+  return out;
 }
 
 /**
- * Queues the user logs into (_agent_login_queues): the queues of the groups containing the
- * user's extension (group_agents -> group_queues), else the queues of the account's own groups.
+ * The scope of a set of current grants (a supervisor's or a limited API key's), plus any
+ * extension periods the caller already owns (a supervisor's own extension).
+ *
+ *   group grant      the agents' calls while they were in the group, the group's queues
+ *                    while they were linked; live = current members and queues
+ *   queue grant      the whole queue from the grant's start
+ *   extension grant  that extension from the grant's start
  */
-export async function agentLoginQueues(user: { id: number | null; extension?: string | null }): Promise<string[]> {
-  const ext = String(user.extension ?? '').trim();
-  let queues: string[] = [];
-  if (ext) {
-    try {
-      const rows = await query('SELECT group_id FROM group_agents WHERE agent_ext = ?', [ext]);
-      queues = (await groupMembers(rows.map((r) => Number(r.group_id))))[1];
-    } catch (e) {
-      log.warning('Database error get_agent_login_queues: %s', e);
+async function grantScope(grants: Row[], own: Record<string, Period[]>): Promise<LoadedScope> {
+  const history: HistoryWindows = { ext: { ...own }, queue: {}, queue_full: [] };
+  const liveExts: string[] = Object.keys(own);
+  const liveQueues: string[] = [];
+  const controlExts: string[] = Object.keys(own);
+  const groupIds: number[] = [];
+  const controlGroups = new Set<number>();
+  for (const g of grants) {
+    const key = String(g.resource_key);
+    const from = periodOf(g)[0];
+    if (g.type === 'group') {
+      groupIds.push(Number(key));
+      if (g.can_control) controlGroups.add(Number(key));
+    } else if (g.type === 'queue') {
+      addPeriod(history.queue, key, [from, null]);
+      pushUnique(history.queue_full, key);
+      pushUnique(liveQueues, key);
+    } else {
+      addPeriod(history.ext, key, [from, null]);
+      pushUnique(liveExts, key);
+      if (g.can_control) pushUnique(controlExts, key);
     }
   }
-  if (!queues.length && user.id !== null && user.id !== undefined) queues = (await userAgentsAndQueues(user.id))[1];
-  return queues.filter(Boolean);
+  if (groupIds.length) {
+    const ph = placeholders(groupIds.length);
+    for (const m of await query(`SELECT agent_ext, group_id, effective_from, effective_to FROM agent_group_history WHERE group_id IN (${ph})`, groupIds)) {
+      addPeriod(history.ext, m.agent_ext, periodOf(m));
+      if (m.effective_to === null) {
+        pushUnique(liveExts, m.agent_ext);
+        if (controlGroups.has(Number(m.group_id))) pushUnique(controlExts, m.agent_ext);
+      }
+    }
+    for (const q of await query(`SELECT queue_extension, effective_from, effective_to FROM queue_group_history WHERE group_id IN (${ph})`, groupIds)) {
+      addPeriod(history.queue, q.queue_extension, periodOf(q));
+      if (q.effective_to === null) pushUnique(liveQueues, q.queue_extension);
+    }
+  }
+  return { history, liveExts, liveQueues, controlExts };
+}
+
+/** A supervisor's current grants. */
+async function userGrantRows(userId: number): Promise<Row[]> {
+  return query('SELECT type, resource_key, can_control, effective_from FROM scope_grants WHERE user_id = ? AND effective_to IS NULL', [userId]);
+}
+
+/** The agent extension's current group(s): [current members, current queues]. */
+async function agentTeam(extension: string | null): Promise<[string[], string[]]> {
+  if (!extension) return [[], []];
+  const groups = (await query('SELECT group_id FROM agent_group_history WHERE agent_ext = ? AND effective_to IS NULL', [extension])).map((r) => Number(r.group_id));
+  if (!groups.length) return [[], []];
+  const ph = placeholders(groups.length);
+  const members = await query(`SELECT DISTINCT agent_ext FROM agent_group_history WHERE group_id IN (${ph}) AND effective_to IS NULL`, groups);
+  const queues = await query(`SELECT DISTINCT queue_extension FROM queue_group_history WHERE group_id IN (${ph}) AND effective_to IS NULL`, groups);
+  return [strList(members, 'agent_ext'), strList(queues, 'queue_extension')];
+}
+
+/** Queues an agent logs into: the current queues of their extension's current group. */
+export async function agentLoginQueues(user: { id: number | null; extension?: string | null }): Promise<string[]> {
+  const ext = String(user.extension ?? '').trim();
+  if (!ext) return [];
+  try {
+    return (await agentTeam(ext))[1].filter(Boolean);
+  } catch (e) {
+    log.warning('Database error get_agent_login_queues: %s', e);
+    return [];
+  }
 }
 
 /**
@@ -171,9 +231,13 @@ export async function isAgentUser(user: { id: number | null; extension?: string 
  * Load a user's role, extension, monitor modes and both scopes (_get_user_scope).
  *
  *   admin       every list null (unrestricted).
- *   supervisor  history = live = agents/queues of the groups their account is in (user_groups).
- *   agent       history = own extension only; live = own extension + every agent and queue of
- *               the groups they belong to (user_groups or group_agents). monitor_modes = [].
+ *   supervisor  their current grants (scope_grants): history = the periods those grants
+ *               cover (a group: its agents while they were in it, its queues while linked;
+ *               a queue or an extension: from the grant's start), plus their own extension;
+ *               live = what the grants cover now; control = the grants with can_control.
+ *   agent       history = their own extension from when it was given to them; live = own
+ *               extension + the current members and queues of their extension's current
+ *               group, as presence only; control = own extension. monitor_modes = [].
  *
  * A missing user gets the Python's fallback (supervisor, empty lists) with exists=false, so
  * callers can refuse it.
@@ -189,6 +253,7 @@ export async function getUserScope(userId: number): Promise<UserScope> {
     return {
       user_id: userId, exists: false, is_active: false, username: null, name: null, role: 'supervisor', extension: null,
       monitor_modes: ['listen'], allowed_agent_extensions: [], allowed_queue_names: [], live_agent_extensions: [], live_queue_names: [],
+      history_windows: { ext: {}, queue: {}, queue_full: [] }, control_agent_extensions: [], presence_only: false,
     };
   }
   const role: Role = user.role === 'admin' || user.role === 'agent' ? user.role : 'supervisor';
@@ -205,23 +270,43 @@ export async function getUserScope(userId: number): Promise<UserScope> {
   };
   if (role === 'admin') {
     return {
-      ...base, monitor_modes: await userMonitorModes(userId),
+      ...base, monitor_modes: await userMonitorModes(userId), history_windows: null, control_agent_extensions: null, presence_only: false,
       allowed_agent_extensions: null, allowed_queue_names: null, live_agent_extensions: null, live_queue_names: null,
     };
   }
+  let own: Record<string, Period[]> = {};
+  try {
+    own = await ownExtensionPeriods(userId, extension);
+  } catch (e) {
+    log.warning('Database error loading extension history: %s', e);
+  }
   if (role === 'agent') {
-    const own = extension ? [extension] : [];
-    const [groupAgents, groupQueues] = await agentLiveGroupScope(userId, extension);
-    const live = [...own, ...groupAgents.filter((e) => !own.includes(e))];
+    let team: [string[], string[]] = [[], []];
+    try {
+      team = await agentTeam(extension);
+    } catch (e) {
+      log.warning('Database error loading agent live scope: %s', e);
+    }
+    const mine = extension ? [extension] : [];
     return {
-      ...base, monitor_modes: [],
-      allowed_agent_extensions: own, allowed_queue_names: [], live_agent_extensions: live, live_queue_names: groupQueues,
+      ...base, monitor_modes: [], presence_only: true,
+      history_windows: { ext: own, queue: {}, queue_full: [] },
+      control_agent_extensions: mine,
+      allowed_agent_extensions: Object.keys(own), allowed_queue_names: [],
+      live_agent_extensions: [...mine, ...team[0].filter((e) => !mine.includes(e))], live_queue_names: team[1],
     };
   }
-  const [agents, queues] = await userAgentsAndQueues(userId);
+  let scope: LoadedScope = { history: { ext: own, queue: {}, queue_full: [] }, liveExts: Object.keys(own), liveQueues: [], controlExts: Object.keys(own) };
+  try {
+    scope = await grantScope(await userGrantRows(userId), own);
+  } catch (e) {
+    log.warning('Database error loading supervisor scope: %s', e);
+  }
   return {
-    ...base, monitor_modes: await userMonitorModes(userId),
-    allowed_agent_extensions: agents, allowed_queue_names: queues, live_agent_extensions: [...agents], live_queue_names: [...queues],
+    ...base, monitor_modes: await userMonitorModes(userId), presence_only: false,
+    history_windows: scope.history, control_agent_extensions: scope.controlExts,
+    allowed_agent_extensions: Object.keys(scope.history.ext), allowed_queue_names: Object.keys(scope.history.queue),
+    live_agent_extensions: scope.liveExts, live_queue_names: scope.liveQueues,
   };
 }
 
@@ -247,6 +332,9 @@ export function principalFromScope(scope: UserScope, username?: string | null): 
     allowed_queue_names: scope.allowed_queue_names,
     live_agent_extensions: scope.live_agent_extensions,
     live_queue_names: scope.live_queue_names,
+    history_windows: scope.history_windows,
+    control_agent_extensions: scope.control_agent_extensions,
+    presence_only: scope.presence_only,
   };
 }
 
@@ -617,21 +705,41 @@ export async function resolveApiKey(plaintext: string): Promise<ApiKeyMeta | nul
     );
     if (!row) return null;
     await execute('UPDATE api_keys SET last_used_at = NOW() WHERE id = ?', [row.id]);
-    let scopes: unknown = [];
-    try {
-      scopes = JSON.parse(String(row.scopes || '[]'));
-    } catch {
-      scopes = [];
-    }
-    return {
-      id: Number(row.id),
-      name: String(row.name),
-      key_prefix: String(row.key_prefix),
-      scopes: Array.isArray(scopes) ? scopes.map(String) : [],
-      enabled: Boolean(row.enabled),
-    };
+    return keyMeta(row);
   } catch (e) {
     log.warning('Error looking up API key: %s', e);
+    return null;
+  }
+}
+
+function keyMeta(row: Row): ApiKeyMeta {
+  let scopes: unknown = [];
+  try {
+    scopes = JSON.parse(String(row.scopes || '[]'));
+  } catch {
+    scopes = [];
+  }
+  return {
+    id: Number(row.id),
+    name: String(row.name),
+    key_prefix: String(row.key_prefix),
+    scopes: Array.isArray(scopes) ? scopes.map(String) : [],
+    enabled: Boolean(row.enabled),
+  };
+}
+
+/** The principal of a key by id, while it is enabled, unexpired and holds cdr:read (a recording stream link); else null. */
+export async function apikeyPrincipalById(id: number): Promise<Principal | null> {
+  try {
+    const row = await queryOne(
+      'SELECT id, name, key_prefix, scopes, enabled FROM api_keys WHERE id = ? AND enabled = 1 AND (expires_at IS NULL OR expires_at > NOW())',
+      [id],
+    );
+    if (!row) return null;
+    const meta = keyMeta(row);
+    return meta.scopes.includes('cdr:read') ? apikeyPrincipalScoped(meta) : null;
+  } catch (e) {
+    log.warning('Error looking up API key %s: %s', id, e);
     return null;
   }
 }
@@ -653,9 +761,40 @@ export function apikeyPrincipal(meta: ApiKeyMeta): Principal {
     allowed_queue_names: null,
     live_agent_extensions: null,
     live_queue_names: null,
+    history_windows: null,
+    control_agent_extensions: null,
+    presence_only: false,
     api_key: true,
     api_key_id: meta.id,
     scopes: meta.scopes,
+  };
+}
+
+/**
+ * The key's principal with its data limit: a key the admin limited to some groups, queues or
+ * extensions (scope_grants rows with api_key_id) sees only those, by the same rules as a
+ * supervisor; a key without any is unrestricted. A database error denies everything.
+ */
+export async function apikeyPrincipalScoped(meta: ApiKeyMeta): Promise<Principal> {
+  const p = apikeyPrincipal(meta);
+  const none: LoadedScope = { history: { ext: {}, queue: {}, queue_full: [] }, liveExts: [], liveQueues: [], controlExts: [] };
+  let scope: LoadedScope;
+  try {
+    const rows = await query('SELECT type, resource_key, can_control, effective_from FROM scope_grants WHERE api_key_id = ? AND effective_to IS NULL', [meta.id]);
+    if (!Array.isArray(rows) || !rows.length) return p;
+    scope = await grantScope(rows, {});
+  } catch (e) {
+    log.warning('Database error loading API key limits: %s', e);
+    scope = none;
+  }
+  return {
+    ...p,
+    history_windows: scope.history,
+    control_agent_extensions: scope.controlExts,
+    allowed_agent_extensions: Object.keys(scope.history.ext),
+    allowed_queue_names: Object.keys(scope.history.queue),
+    live_agent_extensions: scope.liveExts,
+    live_queue_names: scope.liveQueues,
   };
 }
 
@@ -664,7 +803,7 @@ async function scopedKeyPrincipal(rawKey: string, scope: string): Promise<Princi
   const meta = await resolveApiKey(rawKey);
   if (!meta) throw new HttpError(401, 'Invalid or expired API key');
   if (!meta.scopes.includes(scope)) throw new HttpError(403, `API key missing required scope: ${scope}`);
-  return apikeyPrincipal(meta);
+  return apikeyPrincipalScoped(meta);
 }
 
 /** scopedKeyPrincipal, writing an invalid key to the security log (for fail2ban). */

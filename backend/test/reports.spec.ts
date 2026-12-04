@@ -250,7 +250,7 @@ describe('reports: a supervisor never sees another team\'s queues or people', ()
 
   it('queue membership names only the queues in scope; the person stays an agent', async () => {
     pool.query.mockImplementation(async (sql: string) =>
-      (sql.includes('group_agents') ? [{ agent_ext: '201', queue_extension: '800' }, { agent_ext: '201', queue_extension: '900' }, { agent_ext: '202', queue_extension: '900' }] : []));
+      (sql.includes('agent_group_history') ? [{ agent_ext: '201', queue_extension: '800' }, { agent_ext: '201', queue_extension: '900' }, { agent_ext: '202', queue_extension: '900' }] : []));
     const all = await R.queueMembership('2026-12-01', '2026-12-01');
     expect([...(all.get('201') ?? [])].sort()).toEqual(['800', '900']);
     const scoped = await R.queueMembership('2026-12-01', '2026-12-01', ['800']);

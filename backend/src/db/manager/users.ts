@@ -1,7 +1,7 @@
 /**
  * OpDesk users (the `users` table of the app database): sign-in lookups, password
  * hashing, admin user management, monitor modes, the WebRTC credential lookup, and the
- * agent/queue scope data the visibility rules are built from.
+ * queues an agent logs in to.
  *
  * Accounts sign in by username or extension with a bcrypt password (`$2b$` hashes
  * written by Python's bcrypt verify unchanged under bcryptjs).
@@ -13,6 +13,7 @@ import { getLogger, pyStr } from '../../core/logger';
 import { truthy } from '../../core/py';
 import { execute, isDbError, placeholders, query, queryOne, withConnection, withTransaction } from '../pool';
 import type { Executor, Row, SqlValue } from '../pool';
+import { endAllGrants, setUserExtension } from './scope-history';
 
 const log = getLogger('db_manager');
 
@@ -217,6 +218,7 @@ export async function createUser(username: string, password: string | null | und
       role,
     ]);
     userId = res.insertId;
+    if (strippedOrNull(extension)) await setUserExtension('app', userId, strippedOrNull(extension));
   } catch (e) {
     log.warning('⚠️  Database error create_user: %s', e);
     return null;
@@ -287,6 +289,13 @@ export async function updateUser(userId: number | null, opts: UpdateUserOptions 
       }
       if (where) await execute(`UPDATE users SET ${updates.join(', ')} WHERE ${where}`, params);
     }
+    if (userId !== null && userId !== undefined) {
+      // Dated scope: who held the extension from when, and a supervisor who stops being one
+      // (another role, or switched off) loses every assignment now.
+      if (opts.extension !== null && opts.extension !== undefined) await setUserExtension('app', userId, pyStr(opts.extension).trim() || null);
+      const leftSupervisor = Boolean(opts.role && (VALID_ROLES as readonly string[]).includes(opts.role) && opts.role !== 'supervisor');
+      if (leftSupervisor || opts.isActive === false) await endAllGrants({ userId });
+    }
     if (opts.monitorModes !== null && opts.monitorModes !== undefined) {
       await setUserMonitorModes(userId, opts.monitorModes);
     }
@@ -297,11 +306,12 @@ export async function updateUser(userId: number | null, opts: UpdateUserOptions 
   }
 }
 
-/** Delete a user with their group assignments and monitor modes, in one transaction. */
+/** Delete a user and their monitor modes, ending their assignments and extension, in one transaction. */
 export async function deleteUser(userId: number): Promise<boolean> {
   try {
     await withTransaction(async (conn) => {
-      await execute('DELETE FROM user_groups WHERE user_id = ?', [userId], conn);
+      await endAllGrants({ userId }, conn);
+      await setUserExtension(conn, userId, null);
       try {
         await execute('DELETE FROM user_monitor_modes WHERE user_id = ?', [userId], conn);
       } catch {
@@ -385,113 +395,28 @@ export async function getAgentNameByExtension(extension: string | null | undefin
 }
 
 // ---------------------------------------------------------------------------
-// Scope data: which agents and queues a user reaches through groups
+// Queue login: the queues an agent extension serves through its current group
 // ---------------------------------------------------------------------------
 
-/** Group ids the user belongs to (user_groups), excluding the hidden user_<id> groups. */
-export async function getUserGroupIds(userId: number): Promise<number[]> {
-  try {
-    const rows = await query(
-      "SELECT g.id FROM user_groups ug JOIN groups g ON ug.group_id = g.id WHERE ug.user_id = ? AND g.name NOT LIKE 'user\\_%' ORDER BY g.name",
-      [userId],
-    );
-    return rows.map((r) => r.id);
-  } catch (e) {
-    log.warning('⚠️  Database error get_user_group_ids: %s', e);
-    return [];
-  }
-}
-
-/** Distinct agent extensions and queue extensions of a set of groups, on one connection. */
-async function membersOfGroups(groupIds: SqlValue[], conn: Executor): Promise<[string[], string[]]> {
-  if (!groupIds.length) return [[], []];
-  const ph = placeholders(groupIds.length);
-  const agents = (await query(`SELECT DISTINCT agent_ext FROM group_agents WHERE group_id IN (${ph})`, groupIds, conn))
-    .filter((r) => truthy(r.agent_ext))
-    .map((r) => pyStr(r.agent_ext));
-  const queues = (
-    await query(
-      `SELECT DISTINCT q.extension FROM group_queues gq JOIN queues q ON gq.queue_extension = q.extension WHERE gq.group_id IN (${ph})`,
-      groupIds,
-      conn,
-    )
-  )
-    .filter((r) => truthy(r.extension))
-    .map((r) => pyStr(r.extension));
-  return [agents, queues];
+async function currentGroupQueues(ext: string): Promise<string[]> {
+  const rows = await query(
+    `SELECT DISTINCT q.queue_extension FROM agent_group_history a
+       JOIN queue_group_history q ON q.group_id = a.group_id AND q.effective_to IS NULL
+      WHERE a.agent_ext = ? AND a.effective_to IS NULL ORDER BY q.queue_extension`,
+    [ext],
+  );
+  return rows.filter((r) => truthy(r.queue_extension)).map((r) => pyStr(r.queue_extension));
 }
 
 /**
- * [agent extensions, queue extensions] the user reaches through user_groups (the
- * supervisor scope). Queue values are queue *extensions*, the key the live queue state
- * uses. [[], []] on error or with no groups.
- */
-export async function getUserAgentsAndQueues(userId: number): Promise<[string[], string[]]> {
-  try {
-    return await withConnection(async (conn) => {
-      const groupIds = (await query('SELECT group_id FROM user_groups WHERE user_id = ?', [userId], conn)).map(
-        (r) => r.group_id as SqlValue,
-      );
-      return membersOfGroups(groupIds, conn);
-    });
-  } catch (e) {
-    log.warning('⚠️  Database error get_user_agents_and_queues: %s', e);
-    return [[], []];
-  }
-}
-
-/** Group ids whose agent list contains this extension (group_agents). */
-export async function getGroupIdsForAgent(extension: unknown): Promise<number[]> {
-  const ext = truthy(extension) ? pyStr(extension).trim() : '';
-  if (!ext) return [];
-  try {
-    return (await query('SELECT group_id FROM group_agents WHERE agent_ext = ?', [ext])).map((r) => r.group_id);
-  } catch (e) {
-    log.warning('get_group_ids_for_agent(%s): %s', ext, e);
-    return [];
-  }
-}
-
-/**
- * [peer agent extensions, queue extensions] across every group whose agent list
- * contains this extension. The extension itself is always included. An agent in no
- * group sees only themselves. On error, what was resolved so far is returned.
- */
-export async function getAgentGroupScope(extension: unknown): Promise<[string[], string[]]> {
-  const ext = truthy(extension) ? pyStr(extension).trim() : '';
-  if (!ext) return [[], []];
-  try {
-    return await withConnection(async (conn) => {
-      const groupIds = (await query('SELECT group_id FROM group_agents WHERE agent_ext = ?', [ext], conn)).map(
-        (r) => r.group_id as SqlValue,
-      );
-      if (!groupIds.length) return [[ext], []];
-      const [agents, queues] = await membersOfGroups(groupIds, conn);
-      if (!agents.includes(ext)) agents.push(ext);
-      return [agents, queues];
-    });
-  } catch (e) {
-    log.warning('get_agent_group_scope(%s): %s', ext, e);
-    return [[ext], []];
-  }
-}
-
-/**
- * Queue extensions an agent may log in to / out of: the union of the queues of every
- * group that contains the agent's *extension* (group_agents -> group_queues). Keys off
- * the extension, not the account's user_groups: put a queue and an agent in the same
- * group and that agent can log in to it. [] when in no group or on error.
+ * Queue extensions an agent may log in to / out of: the current queues of the agent
+ * extension's current group. [] when in no group or on error.
  */
 export async function getAgentLoginQueues(agentExt: unknown): Promise<string[]> {
   const ext = truthy(agentExt) ? pyStr(agentExt).trim() : '';
   if (!ext) return [];
   try {
-    return await withConnection(async (conn) => {
-      const groupIds = (await query('SELECT group_id FROM group_agents WHERE agent_ext = ?', [ext], conn)).map(
-        (r) => r.group_id as SqlValue,
-      );
-      return (await membersOfGroups(groupIds, conn))[1];
-    });
+    return await currentGroupQueues(ext);
   } catch (e) {
     log.warning('⚠️  Database error get_agent_login_queues: %s', e);
     return [];
@@ -507,115 +432,9 @@ export async function getAgentLoginQueuesOrNull(agentExt: unknown): Promise<stri
   const ext = truthy(agentExt) ? pyStr(agentExt).trim() : '';
   if (!ext) return [];
   try {
-    return await withConnection(async (conn) => {
-      const groupIds = (await query('SELECT group_id FROM group_agents WHERE agent_ext = ?', [ext], conn)).map(
-        (r) => r.group_id as SqlValue,
-      );
-      return (await membersOfGroups(groupIds, conn))[1];
-    });
+    return await currentGroupQueues(ext);
   } catch (e) {
     log.warning('⚠️  Database error get_agent_login_queues: %s', e);
     return null;
-  }
-}
-
-export interface UserLiveScope {
-  /** Agent extensions the user may watch live: their own first, then every group peer. */
-  agent_extensions: string[];
-  /** Queue extensions (the key of the live queue state, despite the name) of those groups. */
-  queue_names: string[];
-  /** Every group that contributed (user_groups or group_agents membership). */
-  group_ids: number[];
-}
-
-/**
- * The LIVE scope of a user (core/scope's agent rule): the user's own extension plus the
- * agent extensions and queues of every group the user belongs to -- either explicitly
- * (a user_groups row) or through their extension (a group_agents row).
- *
- * Never wider than the data says: on a DB error only the user's own extension is
- * returned, which is the narrowest correct answer for a live panel.
- */
-export async function getUserLiveScope(userId: number): Promise<UserLiveScope> {
-  let ownExt: string | null = null;
-  try {
-    return await withConnection(async (conn) => {
-      const user = await queryOne('SELECT extension FROM users WHERE id = ?', [userId], conn);
-      ownExt = user && truthy(user.extension) ? pyStr(user.extension).trim() || null : null;
-      const groupRows = await query(
-        'SELECT group_id FROM user_groups WHERE user_id = ? ' +
-          'UNION SELECT group_id FROM group_agents WHERE agent_ext = ? ORDER BY group_id',
-        [userId, ownExt ?? ''],
-        conn,
-      );
-      const groupIds = groupRows.map((r) => r.group_id as number);
-      const [agents, queues] = await membersOfGroups(groupIds, conn);
-      const agentExtensions = ownExt ? [ownExt, ...agents.filter((a) => a !== ownExt)] : agents;
-      return { agent_extensions: agentExtensions, queue_names: queues, group_ids: groupIds };
-    });
-  } catch (e) {
-    log.warning('⚠️  Database error get_user_live_scope(%s): %s', userId, e);
-    return { agent_extensions: ownExt ? [ownExt] : [], queue_names: [], group_ids: [] };
-  }
-}
-
-/**
- * Set which agents and queues a user can access through a hidden per-user group
- * `user_<id>` (created when missing), replacing its members. Agents and queues are
- * created in the OpDesk tables as needed. No caller today (Python kept it as well).
- */
-export async function setUserAgentsAndQueues(
-  userId: number,
-  agentExtensions: unknown[] | null | undefined,
-  queueNames: unknown[] | null | undefined,
-): Promise<boolean> {
-  if (!truthy(userId)) return false;
-  try {
-    await withConnection(async (conn: PoolConnection) => {
-      const groupName = `user_${pyStr(userId)}`;
-      const row = await queryOne('SELECT id FROM groups WHERE name = ?', [groupName], conn);
-      // Python committed the new group on its own; autocommit does the same here.
-      const groupId: number = row ? row.id : (await execute('INSERT INTO groups (name) VALUES (?)', [groupName], conn)).insertId;
-      await conn.beginTransaction();
-      try {
-        await execute('DELETE FROM user_groups WHERE user_id = ?', [userId], conn);
-        await execute('INSERT INTO user_groups (user_id, group_id) VALUES (?, ?)', [userId, groupId], conn);
-        await execute('DELETE FROM group_agents WHERE group_id = ?', [groupId], conn);
-        await execute('DELETE FROM group_queues WHERE group_id = ?', [groupId], conn);
-        for (const raw of agentExtensions || []) {
-          const ext = pyStr(raw).trim();
-          if (!ext) continue;
-          try {
-            await execute('INSERT IGNORE INTO agents (extension, name) VALUES (?, ?)', [ext, ext], conn);
-            await execute('INSERT INTO group_agents (group_id, agent_ext) VALUES (?, ?)', [groupId, ext], conn);
-          } catch {
-            /* Python: pass (a failed statement does not abort the transaction) */
-          }
-        }
-        for (const raw of queueNames || []) {
-          const qname = (truthy(raw) ? pyStr(raw) : '').trim();
-          if (!qname) continue;
-          try {
-            await execute(
-              'INSERT INTO queues (extension, queue_name) VALUES (?, ?) ON DUPLICATE KEY UPDATE queue_name = VALUES(queue_name)',
-              [qname, qname],
-              conn,
-            );
-            await execute('INSERT INTO group_queues (group_id, queue_extension) VALUES (?, ?)', [groupId, qname], conn);
-          } catch {
-            /* Python: pass */
-          }
-        }
-        await conn.commit();
-      } catch (e) {
-        await conn.rollback().catch(() => undefined);
-        throw e;
-      }
-    });
-    return true;
-  } catch (e) {
-    if (!isDbError(e)) throw e;
-    log.warning('⚠️  Database error set_user_agents_and_queues: %s', e);
-    return false;
   }
 }

@@ -47,7 +47,25 @@ function req(headers: Record<string, string>): Request {
 }
 
 /** Route the scope queries a user row and group lookups would make. */
-function fakeDb(user: Record<string, unknown> | null, groups: { userGroups?: number[]; extGroups?: number[]; agents?: string[]; queues?: string[] } = {}) {
+interface FakeScope {
+  /** user_extension_history rows of the user: [extension, from, to]. */
+  extHistory?: Array<[string, string, string | null]>;
+  /** The agent's current group ids (agent_group_history by extension). */
+  extGroups?: number[];
+  /** Current members / queues of those groups. */
+  agents?: string[];
+  queues?: string[];
+  /** A supervisor's current grants. */
+  grants?: Array<{ type: string; resource_key: string; can_control?: number; effective_from?: string }>;
+  /** Membership rows of the granted groups: [agent_ext, group_id, from, to]. */
+  members?: Array<[string, number, string, string | null]>;
+  /** Queue links of the granted groups: [queue, from, to]. */
+  links?: Array<[string, string, string | null]>;
+}
+
+const EPOCH = '1970-01-01 00:00:00';
+
+function fakeDb(user: Record<string, unknown> | null, f: FakeScope = {}) {
   queryOne.mockImplementation(async (sql: string) => {
     if (sql.includes('OpDesk_settings')) return null;
     if (sql.includes('FROM users')) return user;
@@ -55,11 +73,20 @@ function fakeDb(user: Record<string, unknown> | null, groups: { userGroups?: num
   });
   query.mockImplementation(async (sql: string) => {
     if (sql.includes('user_monitor_modes')) return [{ mode: 'listen' }, { mode: 'whisper' }];
-    if (sql.includes('UNION')) return [...(groups.userGroups || []), ...(groups.extGroups || [])].map((g) => ({ group_id: g }));
-    if (sql.startsWith('SELECT group_id FROM user_groups')) return (groups.userGroups || []).map((g) => ({ group_id: g }));
-    if (sql.startsWith('SELECT group_id FROM group_agents')) return (groups.extGroups || []).map((g) => ({ group_id: g }));
-    if (sql.includes('FROM group_agents WHERE group_id IN')) return (groups.agents || []).map((a) => ({ agent_ext: a }));
-    if (sql.includes('FROM group_queues')) return (groups.queues || []).map((q) => ({ extension: q }));
+    if (sql.includes('FROM user_extension_history')) {
+      const rows = f.extHistory ?? (user && user.extension ? [[String(user.extension), EPOCH, null]] : []);
+      return rows.map(([extension, from, to]) => ({ extension, effective_from: from, effective_to: to }));
+    }
+    if (sql.startsWith('SELECT group_id FROM agent_group_history')) return (f.extGroups || []).map((g) => ({ group_id: g }));
+    if (sql.startsWith('SELECT DISTINCT agent_ext FROM agent_group_history')) return (f.agents || []).map((a) => ({ agent_ext: a }));
+    if (sql.startsWith('SELECT DISTINCT queue_extension FROM queue_group_history')) return (f.queues || []).map((q) => ({ queue_extension: q }));
+    if (sql.includes('FROM scope_grants WHERE user_id')) return (f.grants || []).map((g) => ({ can_control: 1, effective_from: EPOCH, ...g }));
+    if (sql.includes('FROM agent_group_history WHERE group_id IN')) {
+      return (f.members || []).map(([agent_ext, group_id, from, to]) => ({ agent_ext, group_id, effective_from: from, effective_to: to }));
+    }
+    if (sql.includes('FROM queue_group_history WHERE group_id IN')) {
+      return (f.links || []).map(([queue_extension, from, to]) => ({ queue_extension, effective_from: from, effective_to: to }));
+    }
     return [];
   });
 }
@@ -212,7 +239,7 @@ describe('login limiter', () => {
 });
 
 describe('getUserScope', () => {
-  it('agent: history = own extension, live = own + group agents and queues', async () => {
+  it('agent: history = own extension, live = own + group agents and queues, presence only', async () => {
     fakeDb({ id: 5, username: 'ag', extension: '101', name: null, role: 'agent', is_active: 1 }, { extGroups: [2], agents: ['101', '102', '103'], queues: ['600'] });
     const s = await getUserScope(5);
     expect(s.allowed_agent_extensions).toEqual(['101']);
@@ -220,15 +247,52 @@ describe('getUserScope', () => {
     expect(s.live_agent_extensions).toEqual(['101', '102', '103']);
     expect(s.live_queue_names).toEqual(['600']);
     expect(s.monitor_modes).toEqual([]);
+    expect(s.presence_only).toBe(true);
+    expect(s.control_agent_extensions).toEqual(['101']);
+    expect(s.history_windows?.ext['101']).toEqual([[null, null]]);
   });
 
-  it('supervisor: both scopes are the groups of the account', async () => {
-    fakeDb({ id: 6, username: 'sup', extension: '200', name: 'S', role: 'supervisor', is_active: 1 }, { userGroups: [1], agents: ['101'], queues: ['600'] });
+  it('agent: their extension only from the day it was given to them', async () => {
+    fakeDb({ id: 5, username: 'ag', extension: '101', name: null, role: 'agent', is_active: 1 }, { extHistory: [['101', '2026-12-01 09:00:00', null]] });
+    const s = await getUserScope(5);
+    expect(s.history_windows?.ext['101']).toEqual([['2026-12-01 09:00:00', null]]);
+  });
+
+  it('supervisor: a group grant covers its agents while they were in it, its queues while linked, and their own extension', async () => {
+    fakeDb(
+      { id: 6, username: 'sup', extension: '200', name: 'S', role: 'supervisor', is_active: 1 },
+      {
+        grants: [{ type: 'group', resource_key: '1' }],
+        members: [['101', 1, EPOCH, null], ['102', 1, EPOCH, '2026-12-15 10:00:00']],
+        links: [['600', EPOCH, null]],
+      },
+    );
     const s = await getUserScope(6);
-    expect(s.allowed_agent_extensions).toEqual(['101']);
-    expect(s.live_agent_extensions).toEqual(['101']);
+    expect(s.allowed_agent_extensions).toEqual(['101', '102', '200']);
+    expect(s.live_agent_extensions).toEqual(['200', '101']); // 102 has left the group
     expect(s.allowed_queue_names).toEqual(['600']);
+    expect(s.history_windows?.ext['102']).toEqual([[null, '2026-12-15 10:00:00']]);
+    expect(s.history_windows?.queue_full).toEqual([]);
+    expect(s.control_agent_extensions).toEqual(['200', '101']);
     expect(s.monitor_modes).toEqual(['listen', 'whisper']);
+  });
+
+  it('supervisor: a view-only grant shows but does not control; direct grants start at their own date', async () => {
+    fakeDb(
+      { id: 6, username: 'sup', extension: null, name: 'S', role: 'supervisor', is_active: 1 },
+      {
+        grants: [
+          { type: 'extension', resource_key: '301', can_control: 0, effective_from: '2026-12-01 00:00:00' },
+          { type: 'queue', resource_key: '700', effective_from: '2026-12-02 00:00:00' },
+        ],
+      },
+    );
+    const s = await getUserScope(6);
+    expect(s.live_agent_extensions).toEqual(['301']);
+    expect(s.control_agent_extensions).toEqual([]);
+    expect(s.history_windows?.ext['301']).toEqual([['2026-12-01 00:00:00', null]]);
+    expect(s.history_windows?.queue['700']).toEqual([['2026-12-02 00:00:00', null]]);
+    expect(s.history_windows?.queue_full).toEqual(['700']);
   });
 
   it('admin: unrestricted', async () => {
@@ -240,7 +304,7 @@ describe('getUserScope', () => {
   it('the principal of an agent has no supervision modes; a supervisor with none granted can listen', async () => {
     fakeDb({ id: 5, username: 'ag', extension: '101', name: null, role: 'agent', is_active: 1 }, { extGroups: [2], agents: ['101'], queues: [] });
     expect(principalFromScope(await getUserScope(5)).monitor_modes).toEqual([]);
-    fakeDb({ id: 6, username: 'sup', extension: '200', name: 'S', role: 'supervisor', is_active: 1 }, { userGroups: [1], agents: ['101'], queues: [] });
+    fakeDb({ id: 6, username: 'sup', extension: '200', name: 'S', role: 'supervisor', is_active: 1 }, { grants: [{ type: 'group', resource_key: '1' }], members: [['101', 1, EPOCH, null]] });
     const sup = await getUserScope(6);
     expect(principalFromScope(sup).monitor_modes).toEqual(['listen', 'whisper']);
     expect(principalFromScope({ ...sup, monitor_modes: [] }).monitor_modes).toEqual(['listen']);

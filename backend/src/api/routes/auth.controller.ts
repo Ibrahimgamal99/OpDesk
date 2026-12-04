@@ -7,6 +7,7 @@
  */
 
 import { Controller, Req } from '@nestjs/common';
+import { controlExtensions } from '../../core/scope';
 import type { Request } from 'express';
 import { setRedactedAuditDetail } from '../../core/audit';
 import { getLogger } from '../../core/logger';
@@ -45,6 +46,10 @@ export async function meBody(p: Principal): Promise<Record<string, unknown>> {
     monitor_modes: p.monitor_modes,
     allowed_agent_extensions: p.allowed_agent_extensions,
     allowed_queue_names: p.allowed_queue_names,
+    // What they may act on (null = anything) and whether colleagues are presence only: the
+    // screens offer only the controls the server would accept.
+    control_agent_extensions: controlExtensions(p),
+    presence_only: p.presence_only,
     is_agent: await isAgentUser(p),
   };
 }
@@ -100,6 +105,8 @@ export class AuthController {
         monitor_modes: principalMonitorModes(scope),
         allowed_agent_extensions: scope.allowed_agent_extensions,
         allowed_queue_names: scope.allowed_queue_names,
+        control_agent_extensions: controlExtensions(scope),
+        presence_only: scope.presence_only,
         is_agent: await isAgentUser({ id: user.id, extension: user.extension }),
       },
     };

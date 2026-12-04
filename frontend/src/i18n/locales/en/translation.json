@@ -194,7 +194,8 @@
     "pauseReason": "Reason",
     "pickReason": "Pick a reason",
     "pauseTitle": "Set {{member}} Not Ready",
-    "pauseHint": "Not Ready is always recorded with a reason, so adherence can tell work from breaks."
+    "pauseHint": "Not Ready is always recorded with a reason, so adherence can tell work from breaks.",
+    "longestWait": "Longest wait"
   },
   "agentBoard": {
     "tab": "Agents",
@@ -470,7 +471,9 @@
       "41": "Temporary failure",
       "42": "Switching congestion",
       "127": "Interworking, unspecified"
-    }
+    },
+    "masked": "Answered by another team",
+    "maskedHint": "This queue is shared: another team answered this call."
   },
   "recordings": {
     "loading": "Loading recordings…",
@@ -622,7 +625,28 @@
     "useSipPasswordLabel": "Sign in to OpDesk with the SIP password",
     "useSipPasswordHint": "Off by default: the sign-in password and the SIP password are separate. On, the sign-in password is set to the SIP password when you save (the new one above, else the current one). Later SIP password changes do not change it again.",
     "sipPasswordUnreadable": "Could not read the extension's SIP password. Type a sign-in password, or set a new SIP password.",
-    "sipPasswordTooShort": "The SIP password is shorter than 8 characters, too short to sign in with. Set a new SIP password, or type a sign-in password."
+    "sipPasswordTooShort": "The SIP password is shorter than 8 characters, too short to sign in with. Set a new SIP password, or type a sign-in password.",
+    "grant": {
+      "queue": "Queue",
+      "extension": "Extension",
+      "queues": "Queues",
+      "queuesHint": "The whole queue, whoever answers.",
+      "selectQueues": "Select queues",
+      "extensions": "Single extensions",
+      "extensionsHint": "One agent, without their whole group.",
+      "selectExtensions": "Select extensions",
+      "control": "May control",
+      "controlHint": "Unticked = view only: they see it and may listen (per the modes above), but cannot pause, log out, hang up or transfer."
+    },
+    "accessAll": "Everything",
+    "noAccess": "Nothing assigned",
+    "manyAssignments": "{{count}} assignments",
+    "team": "Team",
+    "teamLabel": "Group",
+    "teamHint": "One group per agent. A change applies from now on: calls before it stay with the old group.",
+    "teamNeedsExtension": "Link an extension first: an agent belongs to a group through their extension.",
+    "teamConflict": "Still in {{list}}: pick one to settle it.",
+    "grantsIntro": "What this supervisor is responsible for. A group covers its agents and queues (and their calls while they were in it); a queue or an extension assigned here covers it from today."
   },
   "groups": {
     "title": "All groups",
@@ -667,7 +691,30 @@
     "queuesCount_other": "{{count}} queues",
     "supervisorsCount_one": "{{count}} supervisor",
     "supervisorsCount_other": "{{count}} supervisors",
-    "deleteTitle": "Delete group?"
+    "deleteTitle": "Delete group?",
+    "history": {
+      "now": "now",
+      "start": "the start",
+      "title": "Group history of {{ext}}",
+      "none": "Never in a group",
+      "from": "From",
+      "to": "To",
+      "open": "Group history"
+    },
+    "archiveTitle": "Archive group?",
+    "archiveConfirm": "\"{{name}}\" disappears from the lists and its queues and supervisors are unlinked now. Its call history stays.",
+    "archive": "Archive",
+    "groupArchived": "Group archived",
+    "archiveHasAgents": "Move its agents to another group first",
+    "agentMoved": "Extension {{ext}} updated",
+    "viewOnly": "view only",
+    "inGroup": "in {{name}}",
+    "conflictsIntro": "These agents are still in more than one group (from before one group per agent). Pick the group each one belongs to:",
+    "keepIn": "Keep in {{name}}",
+    "noGroup": "No group",
+    "noGroupCount": "No group ({{count}})",
+    "supervisorsFromUsers": "Supervisors are assigned from their user (Users → Edit).",
+    "movingIn": "Saving moves {{list}} out of their current group, from now on. Their past calls stay with that group."
   },
   "supervisor": {
     "listen": {
@@ -989,7 +1036,14 @@
       },
       "selectedCount": "{{count}} selected",
       "updateFailed": "Failed to update API key",
-      "yourKey": "Your key"
+      "yourKey": "Your key",
+      "limit": "Limit to",
+      "limitHint": "Leave all three empty for all data. Otherwise the key reads only these groups, queues and extensions, with their whole history.",
+      "limitGroups": "Groups",
+      "limitQueues": "Queues",
+      "limitExtensions": "Extensions",
+      "limited": "{{count}} limited",
+      "allData": "All data"
     },
     "home": {
       "allSettings": "All settings",
@@ -2322,8 +2376,16 @@
       "delete": "Delete",
       "apply": "Apply",
       "login": "Sign in",
-      "logout": "Sign out"
-    }
+      "logout": "Sign out",
+      "live": "Live action",
+      "denied": "Refused",
+      "play": "Played",
+      "download": "Downloaded",
+      "export": "Exported"
+    },
+    "retention": "Keep entries for",
+    "retentionDays": "Keep {{count}} days",
+    "retentionFailed": "Could not save how long entries are kept."
   },
   "firewall": {
     "unknownCountry": "Unknown",
@@ -2441,7 +2503,8 @@
     "queuesDnd": "Out while DND is on · restored after",
     "timeline": "Open timeline",
     "calls": "Calls today",
-    "call": "Call {{ext}}"
+    "call": "Call {{ext}}",
+    "viewOnly": "View only: you can watch this extension, not change it."
   },
   "extCard": {
     "registered": "Registered",

@@ -46,7 +46,7 @@ export async function getQueuesList(): Promise<{ extension: string; queue_name: 
 }
 
 export interface SyncOptions {
-  /** Delete rows not in the list (cascades to group_agents / group_queues). */
+  /** Delete rows not in the list (an agent's current group membership ends with it; history stays). */
   prune?: boolean;
   /** With `prune`, let an EMPTY list delete everything. Off by default. */
   pruneAllWhenEmpty?: boolean;
@@ -81,9 +81,16 @@ export async function syncAgentsFromExtensions(
         await execute('INSERT INTO agents (extension, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)', [ext, name], conn);
       }
       if (prune) {
+        // An extension the PBX no longer has leaves its group now (the dated rows stay).
         if (normalized.length) {
+          await execute(
+            `UPDATE agent_group_history SET effective_to = NOW() WHERE effective_to IS NULL AND agent_ext NOT IN (${placeholders(normalized.length)})`,
+            normalized,
+            conn,
+          );
           await execute(`DELETE FROM agents WHERE extension NOT IN (${placeholders(normalized.length)})`, normalized, conn);
         } else if (pruneAllWhenEmpty) {
+          await execute('UPDATE agent_group_history SET effective_to = NOW() WHERE effective_to IS NULL', [], conn);
           await execute('DELETE FROM agents', [], conn);
         }
       }
@@ -151,6 +158,8 @@ export async function recordSupervision(
     targetLinkedid?: string | null;
     targetExtension?: string | null;
     supervisorExtension?: string | null;
+    /** The OpDesk user who started it. */
+    supervisorUserId?: number | null;
     mode?: string;
     spyUniqueid?: string | null;
   } = {},
@@ -160,14 +169,15 @@ export async function recordSupervision(
   try {
     await execute(
       `INSERT INTO call_supervision
-           (spy_linkedid, spy_uniqueid, target_linkedid, target_extension, supervisor_extension, mode)
-       VALUES (?, ?, ?, ?, ?, ?)
+           (spy_linkedid, spy_uniqueid, target_linkedid, target_extension, supervisor_extension, mode, supervisor_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
            spy_uniqueid=VALUES(spy_uniqueid),
            target_linkedid=VALUES(target_linkedid),
            target_extension=VALUES(target_extension),
            supervisor_extension=VALUES(supervisor_extension),
-           mode=VALUES(mode)`,
+           mode=VALUES(mode),
+           supervisor_user_id=VALUES(supervisor_user_id)`,
       [
         String(spyLinkedid),
         opts.spyUniqueid ?? null,
@@ -175,6 +185,7 @@ export async function recordSupervision(
         opts.targetExtension ?? null,
         opts.supervisorExtension ?? null,
         mode,
+        opts.supervisorUserId ?? null,
       ],
     );
     return true;

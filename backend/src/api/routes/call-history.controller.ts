@@ -15,9 +15,11 @@
 
 import { Controller, Req } from '@nestjs/common';
 import type { Request } from 'express';
+import { auditRequest } from '../../core/audit';
 import { getLogger } from '../../core/logger';
 import { dateIso } from '../../core/py';
-import { assertCallVisible, historyExtensions, historyQueues, isUnrestricted, type ScopeLike } from '../../core/scope';
+import { assertCallVisible, callVisible, historyExtensions, historyQueues, isUnrestricted, type ScopeLike } from '../../core/scope';
+import { apikeyPrincipalById, principalFromUserId } from '../../core/security';
 import * as dbm from '../../db/db-manager';
 import { LimitValueError, ReportQueryTimeoutError } from '../../db/db-manager';
 import type { Row } from '../../db/pool';
@@ -389,6 +391,7 @@ export class CallHistoryController {
     // Resolve the basename inside the recordings root, as /api/recordings/{path} does.
     const resolved = await resolveRecordingRequest(pyBasename(recordingfile));
     if (!resolved.path) throw new HttpError(404, 'Recording not found');
+    if (!/^bytes=(?!0-)/.test(String(req.headers?.range ?? ''))) auditRequest(req, 'download', 'recording', callId);
     return new FileResponse(resolved.path, {
       contentType: recordingContentType(resolved.path),
       filename: pyBasename(resolved.path),
@@ -583,7 +586,10 @@ export class CallHistoryController {
     // Express 5 hands a named wildcard over as its decoded segments.
     const raw: unknown = req.params.file_path;
     const filePath = Array.isArray(raw) ? raw.join('/') : pStr(raw);
-    return recordingFile(await authorizedRecordingPath(req, filePath));
+    const resolved = await authorizedRecordingPath(req, filePath);
+    // Range requests of one playback would each be a row: the first chunk (or whole file) only.
+    if (!/^bytes=(?!0-)/.test(String(req.headers?.range ?? ''))) auditRequest(req, 'download', 'recording', pyBasename(resolved));
+    return recordingFile(resolved);
   }
 
   /**
@@ -602,18 +608,32 @@ export class CallHistoryController {
     if (!filePath) throw new HttpError(400, 'path is required');
     const resolved = await authorizedRecordingPath(req, filePath);
     const expires = Math.floor(Date.now() / 1000) + STREAM_LINK_TTL_SECS;
-    return { url: `/api/recording/stream/${signStreamToken(resolved, expires)}`, expires_in: STREAM_LINK_TTL_SECS };
+    const p = principal(req);
+    auditRequest(req, 'play', 'recording', pyBasename(resolved));
+    const owner = p.api_key ? { k: p.api_key_id ?? null } : { u: p.id };
+    return { url: `/api/recording/stream/${signStreamToken(resolved, expires, owner)}`, expires_in: STREAM_LINK_TTL_SECS };
   }
 
-  /** Serves the file a stream link was signed for; the link is its own credential. */
+  /**
+   * Serves the file a stream link was signed for. The link names who asked for it: their
+   * account (or key) must still exist and still be allowed to see the call, so a link that
+   * leaks, or outlives a move to another team, plays nothing.
+   */
   @Get('/api/recording/stream/:token')
   @Auth('public')
   async streamRecording(@Req() req: Request) {
     const signed = verifyStreamToken(pStr(req.params.token));
     if (signed === null) throw new HttpError(401, 'Invalid or expired recording link');
+    const owner =
+      signed.userId !== null ? await principalFromUserId(signed.userId) : signed.keyId !== null ? await apikeyPrincipalById(signed.keyId) : null;
+    if (!owner) throw new HttpError(401, 'Invalid or expired recording link');
     // Re-checked at serve time: the file may have been deleted, or the root moved, since.
-    const resolved = await resolveRecordingRequest(signed);
+    const resolved = await resolveRecordingRequest(signed.file);
     if (resolved.status !== undefined || !resolved.path) throw new HttpError(404, 'Recording not found');
+    if (historyExtensions(owner) !== null) {
+      const legs = await dbm.getCallLegs({ recordingfile: pyBasename(resolved.path) });
+      if (!callVisible(owner, legs)) throw new HttpError(403, 'Not allowed to view this call');
+    }
     return recordingFile(resolved.path);
   }
 }
@@ -655,14 +675,17 @@ export const STREAM_LINK_TTL_SECS = 30 * 60;
 // exchange no key is stored anywhere.
 const STREAM_KEY = crypto.randomBytes(32);
 
-export function signStreamToken(file: string, expires: number): string {
-  const payload = Buffer.from(JSON.stringify({ f: file, e: expires }), 'utf8').toString('base64url');
+/** Who a stream link was made for: a user id (`u`) or an API key id (`k`). */
+export type StreamOwner = { u?: number | null; k?: number | null };
+
+export function signStreamToken(file: string, expires: number, owner: StreamOwner = {}): string {
+  const payload = Buffer.from(JSON.stringify({ f: file, e: expires, ...owner }), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', STREAM_KEY).update(payload).digest().toString('base64url');
   return `${payload}.${sig}`;
 }
 
-/** The file a token was signed for, or null when it is forged, malformed or expired. */
-export function verifyStreamToken(token: string, now = Date.now()): string | null {
+/** The file and owner a token was signed for, or null when it is forged, malformed or expired. */
+export function verifyStreamToken(token: string, now = Date.now()): { file: string; userId: number | null; keyId: number | null } | null {
   const dot = token.indexOf('.');
   if (dot <= 0) return null;
   const payload = token.slice(0, dot);
@@ -670,9 +693,9 @@ export function verifyStreamToken(token: string, now = Date.now()): string | nul
   const expected = crypto.createHmac('sha256', STREAM_KEY).update(payload).digest();
   if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
   try {
-    const { f, e } = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { f?: unknown; e?: unknown };
+    const { f, e, u, k } = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { f?: unknown; e?: unknown; u?: unknown; k?: unknown };
     if (typeof f !== 'string' || typeof e !== 'number' || e * 1000 < now) return null;
-    return f;
+    return { file: f, userId: typeof u === 'number' ? u : null, keyId: typeof k === 'number' ? k : null };
   } catch {
     return null;
   }

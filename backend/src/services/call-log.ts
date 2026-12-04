@@ -22,7 +22,8 @@
 import * as dbm from '../db/db-manager';
 import { decodeCursor, encodeCursor } from '../db/pool';
 import type { Row, SqlValue } from '../db/pool';
-import { pyStr } from '../core/logger';
+import { getLogger, pyStr } from '../core/logger';
+import { fullQueuesOf, inScopeAt } from '../core/scope';
 import { addSeconds, floorDiv, isoformat, pyInt, pyMod, pyRound, truthy } from '../core/py';
 import {
   ANSWERED,
@@ -38,6 +39,8 @@ import {
   ANSWERED_BY_SYSTEM,
 } from './call-outcomes';
 import { getRecordingPath } from './recording';
+
+const log = getLogger('services.call_log');
 
 // Re-exported: analytics / ami / crm import the vocabulary from here, as they did from
 // call_log.py.
@@ -707,9 +710,9 @@ export interface CallLogOptions {
   date?: string | null;
   dateFrom?: string | null;
   dateTo?: string | null;
-  allowedExtensions?: SqlValue[] | null;
+  allowedExtensions?: readonly SqlValue[] | null;
   /** Queues whose calls are in scope too (a supervisor's), answered or not. */
-  allowedQueues?: SqlValue[] | null;
+  allowedQueues?: readonly SqlValue[] | null;
   search?: string | null;
   /** Exact Call ID (linkedid). */
   callId?: string | null;
@@ -916,7 +919,38 @@ export async function callLog(opts: CallLogOptions = {}): Promise<Row[]> {
     withOutcomes && linkedids.length ? await dbm.celHangupsByLinkedid(linkedids) : {};
 
   const result = rows.map((cdr) => callLogRow(cdr, dget(celByLinkedid, pyStr(dget(cdr, 'linkedid')))));
+  await maskOtherTeamsCalls(result, opts.allowedExtensions ?? null, opts.allowedQueues ?? null);
   return enrichCallLogRows(result, { recordings: enrich, names: enrich, supervision: withSupervision });
+}
+
+/** The fields that say who called and who answered, blanked on a masked row. */
+const MASKED_FIELDS = ['src', 'phone_number', 'customer_name', 'did', 'extension', 'agent_name', 'recording_file', 'recording_path', 'QoS', 'ended_by_agent'];
+
+/**
+ * A call that entered a queue the viewer has only through their group (a shared queue), and
+ * that an agent outside their scope answered, is another team's call: it stays in the list
+ * and in every count, but without the caller, the agent or the recording (`masked: true`).
+ * Unanswered and abandoned calls of the queue stay whole; so does a directly granted queue.
+ */
+export async function maskOtherTeamsCalls(rows: Row[], exts: readonly SqlValue[] | null, queues: readonly SqlValue[] | null): Promise<void> {
+  if (exts === null || !queues || !queues.length) return;
+  const full = fullQueuesOf(queues);
+  if (full === null) return;
+  const candidates = rows.filter(
+    (r) => r.status === ANSWERED && !full.includes(pyStr(r.dst)) && inScopeAt(queues, pyStr(r.dst), r.calldate) && !inScopeAt(exts, pyStr(r.extension), r.calldate),
+  );
+  if (!candidates.length) return;
+  let ours = new Set<string>();
+  try {
+    ours = await dbm.linkedidsWithExtensions(candidates.map((r) => pyStr(r.linkedid)).filter(Boolean), exts);
+  } catch (e) {
+    log.warning('Could not check shared-queue calls; they are masked: %s', e);
+  }
+  for (const r of candidates) {
+    if (ours.has(pyStr(r.linkedid))) continue;
+    for (const k of MASKED_FIELDS) if (k in r) r[k] = null;
+    r.masked = true;
+  }
 }
 
 // ===========================================================================

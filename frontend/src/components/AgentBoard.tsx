@@ -18,7 +18,7 @@ interface AgentBoardProps {
 
 /** Seconds an agent has been in their current state, as of `now` (ms). */
 function elapsedSecs(agent: AgentStateInfo, now: number): number {
-  return agent.since ? (now - new Date(agent.since).getTime()) / 1000 : agent.duration_secs;
+  return agent.since ? (now - new Date(agent.since).getTime()) / 1000 : (agent.duration_secs ?? 0);
 }
 
 type BoardFilter = 'all' | 'agents' | 'extensions';
@@ -117,7 +117,8 @@ export function AgentBoard({ agentStates, extensions, query, sendAction }: Agent
                 <StatusBadge meta={meta} label={label} title={asleep ? t('agent.state.deviceAsleep') : undefined} />
               </div>
               <div className="agent-board-meta">
-                {online && <span className="agent-board-timer u-mono">{fmtTimer(elapsedSecs(a, now))}</span>}
+                {/* A colleague seen as presence only comes without a timer. */}
+                {online && (a.since || a.duration_secs !== undefined) && <span className="agent-board-timer u-mono">{fmtTimer(elapsedSecs(a, now))}</span>}
                 {a.queue && a.state === 'on_call' && (
                   <span className="u-row u-gap-1"><PhoneCall size={14} />{t('agent.state.queueLabel', { queue: a.queue })}</span>
                 )}

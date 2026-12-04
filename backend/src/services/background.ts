@@ -127,12 +127,21 @@ async function startShiftReset(): Promise<void> {
   });
 }
 
+/** Drop audit rows older than AUDIT_RETENTION_DAYS (Settings; default 365). */
+async function auditRetention(): Promise<void> {
+  const raw = Number.parseInt((await dbm.getSetting('AUDIT_RETENTION_DAYS', String(dbm.DEFAULT_AUDIT_RETENTION_DAYS))) || '', 10);
+  const days = Number.isFinite(raw) && raw > 0 ? raw : dbm.DEFAULT_AUDIT_RETENTION_DAYS;
+  const removed = await dbm.pruneAuditLog(days);
+  if (removed) log.info('Audit retention: removed %s rows older than %s days', removed, days);
+}
+
 /** Start every background job once (idempotent). */
 export function startBackgroundJobs(): void {
   if (started) return;
   started = true;
   every('Call notification cleanup', 120, DAY_SECONDS, () => cleanupNotifications());
   every('Recording retention', 60, DAY_SECONDS, () => recordingRetention());
+  every('Audit retention', 180, DAY_SECONDS, () => auditRetention());
   void startAggregation().catch((e) => log.warning('analytics aggregation not started: %s', e));
   void startShiftReset().catch((e) => log.warning('shift reset loop not started: %s', e));
 }

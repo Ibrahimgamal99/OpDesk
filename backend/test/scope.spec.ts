@@ -20,8 +20,9 @@ function principal(over: Partial<Principal>): Principal {
   return {
     id: 1, username: 'u', name: null, role: 'agent', extension: '101', monitor_modes: ['listen'],
     allowed_agent_extensions: ['101'], allowed_queue_names: [], live_agent_extensions: ['101', '102'], live_queue_names: ['600'],
+    history_windows: null, presence_only: false,
     ...over,
-  };
+  } as Principal;
 }
 
 const admin = principal({ role: 'admin', extension: null, allowed_agent_extensions: null, allowed_queue_names: null, live_agent_extensions: null, live_queue_names: null });
