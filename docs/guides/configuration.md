@@ -102,11 +102,13 @@ figure, but shows as "Answered by another team": no caller, agent or recording, 
 cannot be opened. A supervisor assigned the queue directly sees all of it.
 
 **Rang but did not answer.** A queue that rings several agents at once (or a ring group)
-puts the call in the history of every agent it rang. The ones who did not pick up see the
-call, its caller and its journey, but not its recording, voice analysis or call quality:
-those belong to whoever answered. The same holds for a supervisor whose agent only rang
-while someone outside their team took the call. Anyone of the viewer's who answered at any
-point, before a transfer included, keeps the whole call.
+rings each of them, but the call belongs to whoever answered it. An agent's Call History
+and My Performance list only their own calls: the ones they answered or placed, and the
+ones that rang them and nobody answered (missed and abandoned). A call a colleague took
+never shows there; its journey, which the colleague and their supervisor can open, shows
+who it rang first. A supervisor whose agent only rang while someone outside their team took
+the call sees it, without its recording, voice analysis or call quality. Anyone of the
+viewer's who answered at any point, before a transfer included, keeps the whole call.
 
 **Archiving.** Deleting a group archives it: it leaves the lists, its queue links and
 supervisor assignments end, and its history stays (old reports keep its name). A group that

@@ -720,6 +720,8 @@ export interface CallLogOptions {
   uniqueId?: string | null;
   /** Leave out supervisors' ChanSpy calls (an agent's own history never shows them). */
   excludeSupervision?: boolean;
+  /** An agent's own history: no call a colleague answered after it rang them (see CallLogQuery). */
+  handledOnly?: boolean;
   /** 'desc' (newest first, the default) or 'asc'. */
   order?: 'asc' | 'desc' | null;
   /** Call History UI: resolve recording paths, agent names and flag/attach supervision. Default true. */
@@ -911,6 +913,7 @@ export async function callLog(opts: CallLogOptions = {}): Promise<Row[]> {
     callId: opts.callId ?? null,
     uniqueId: opts.uniqueId ?? null,
     excludeSupervision: opts.excludeSupervision ?? false,
+    handledOnly: opts.handledOnly ?? false,
     order: opts.order ?? null,
   });
 
@@ -1132,6 +1135,7 @@ export async function callLogPage(
     callId: opts.callId ?? null,
     uniqueId: opts.uniqueId ?? null,
     excludeSupervision: opts.excludeSupervision ?? false,
+    handledOnly: opts.handledOnly ?? false,
   };
   const limit = opts.limit ?? 100;
   const order = opts.order === 'asc' ? 'asc' : 'desc';

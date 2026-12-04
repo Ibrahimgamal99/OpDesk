@@ -24,9 +24,32 @@ const ringAll = [
 const agent = (ext: string): ScopeLike => ({ role: 'agent', extension: ext });
 
 describe('single call (recording, VAD, stream link)', () => {
-  it('the agent who only rang sees the call but not its recording', () => {
-    expect(callVisible(agent('201'), ringAll as never)).toBe(true);
+  it('the agent who only rang cannot open a call a colleague answered (journey, recording)', () => {
+    expect(callVisible(agent('201'), ringAll as never)).toBe(false);
     expect(recordingVisible(agent('201'), ringAll as never)).toBe(false);
+  });
+
+  it('the agent who answered opens it', () => {
+    expect(callVisible(agent('202'), ringAll as never)).toBe(true);
+  });
+
+  it('an agent opens a call that rang them and nobody answered (missed, abandoned)', () => {
+    const missed = ringAll.map((l) => ({ ...l, disposition: 'NO ANSWER' }));
+    expect(callVisible(agent('201'), missed as never)).toBe(true);
+  });
+
+  it('a queue that answered the caller itself (MOH, no member) is not "someone answered"', () => {
+    const abandoned = [
+      leg({ channel: 'PJSIP/carrier-00000001', dstchannel: '', disposition: 'ANSWERED' }),
+      ...ringAll.filter((l) => String((l as Record<string, unknown>).dstchannel).includes('201')),
+    ];
+    expect(callVisible(agent('201'), abandoned as never)).toBe(true);
+  });
+
+  it('an agent opens a call they placed, answered or not', () => {
+    const out = [{ linkedid: 'O1', calldate: T, src: '201', dst: '01001234567', channel: 'PJSIP/201-00000010', dstchannel: 'PJSIP/carrier-00000011', disposition: 'ANSWERED' }];
+    expect(callVisible(agent('201'), out as never)).toBe(true);
+    expect(callVisible(agent('201'), [{ ...out[0], disposition: 'NO ANSWER' }] as never)).toBe(true);
   });
 
   it('the agent who answered hears it', () => {

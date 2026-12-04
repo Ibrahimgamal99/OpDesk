@@ -187,6 +187,27 @@ export function legExtensions(leg: Row): Set<string> {
   return out;
 }
 
+/** A leg someone picked up: answered, with a party on the far end (not an IVR or MOH answer). */
+function answeredLeg(leg: Row): boolean {
+  return String(leg.disposition ?? '').toUpperCase() === 'ANSWERED' && channelExtension(leg.dstchannel) !== null;
+}
+
+/**
+ * An agent's own call (their Call History, db CallLogQuery.handledOnly): one of their legs
+ * was answered (they placed it or took it, before a transfer too), or nobody answered at all
+ * (missed, abandoned). A call a colleague answered after it rang them is not theirs.
+ */
+function agentHandled(allowed: string[], legs: Row[]): boolean {
+  // The extensions the SQL matches a leg on (db cdrExtensionMatch): both channels and src.
+  const mine = (leg: Row) =>
+    [channelExtension(leg.channel), channelExtension(leg.dstchannel), String(leg.src ?? '').trim()].some(
+      (ext) => !!ext && inScopeAt(allowed, ext, leg.calldate),
+    );
+  const all = legs || [];
+  if (all.some((leg) => String(leg.disposition ?? '').toUpperCase() === 'ANSWERED' && mine(leg))) return true;
+  return !all.some(answeredLeg) && all.some(mine);
+}
+
 /**
  * Authorize a single-call read (journey, VAD, recording audio) against the history scope.
  *
@@ -204,6 +225,7 @@ export function assertCallVisible(p: ScopeLike, legs: Row[]): void {
 export function callVisible(p: ScopeLike, legs: Row[]): boolean {
   const allowed = historyExtensions(p);
   if (allowed === null) return true;
+  if (p.role === 'agent' && !p.api_key) return agentHandled(allowed, legs);
   for (const leg of legs || []) {
     for (const ext of legExtensions(leg)) if (inScopeAt(allowed, ext, leg.calldate)) return true;
   }
@@ -222,10 +244,6 @@ export function callVisible(p: ScopeLike, legs: Row[]): boolean {
   return false;
 }
 
-/** A leg someone picked up: answered, with a party on the far end (not an IVR or MOH answer). */
-function answeredLeg(leg: Row): boolean {
-  return String(leg.disposition ?? '').toUpperCase() === 'ANSWERED' && channelExtension(leg.dstchannel) !== null;
-}
 
 /**
  * Whether `p` may hear this call: its recording, its voice analysis, its call quality. Seeing

@@ -151,12 +151,17 @@ and abandoned calls in full. A call there that an agent outside their scope answ
 listed and counted with `masked: true` and its caller, agent and recording fields set to
 `null`, and opening it is `403`. A queue assigned directly shows every call.
 
-**Rang, not answered.** A call one of the viewer's extensions only rang on (a ring-all
-queue, a ring group) and that someone outside their scope answered is listed in full, with
-`recording_hidden: true` and `recording_file`, `recording_path` and `QoS` set to `null`; its
-journey opens, while its recording (`GET /api/call-log/recording/{id}`,
-`GET /api/recordings/{path}`, stream links) and VAD are `403`. A call one of their
-extensions answered, at any point, is theirs whole.
+**An agent's own calls.** An agent's history holds the calls they answered a leg of (placed
+or took, a transfer included) and the calls that rang them and nobody answered (missed,
+abandoned). A call a colleague answered after it rang them is the colleague's: it is not
+listed, not in `GET /api/analytics/my-calls`, and opening it (journey, recording, VAD) is
+`403`. Its journey, for whoever may open it, still shows the ring on the agent.
+
+**Rang, not answered (supervisors).** A call a supervisor's agent only rang on and someone
+outside their scope answered is listed in full, with `recording_hidden: true` and
+`recording_file`, `recording_path` and `QoS` set to `null`; its journey opens, while its
+recording (`GET /api/call-log/recording/{id}`, `GET /api/recordings/{path}`, stream links)
+and VAD are `403`. A call one of their extensions answered, at any point, is theirs whole.
 
 **Presence only.** For an agent, colleagues in `state_update` / `initial_state` and
 `GET /api/extensions` keep `extension`, `name`, `status`, `dnd` and, in `agent_states`,

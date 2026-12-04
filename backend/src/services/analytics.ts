@@ -1695,7 +1695,12 @@ export function clearAgentCallsCache(): void {
  * agent: a queue call that rang them while a colleague answered, or nobody did. Those read
  * as MISSED here (`agent_status`), because from this agent's side that is what they were;
  * the row's own `status` still says how the call itself ended. `is_handled` is whether the
- * call is the agent's: the extension the row credits, or for an internal call either end.
+ * call is the agent's: the extension the row credits, for an internal call either end, or
+ * a call they answered before passing it on (a transfer).
+ *
+ * `own` (My Performance, the agent looking at themselves): a call a colleague answered after
+ * it rang them is the colleague's, as in their Call History -- neither listed nor counted.
+ * Their supervisor still sees it here, as a Missed taken by that colleague.
  *
  * The caller must already have checked that `agent` is inside the requester's scope. A page
  * past the end is clamped to the last page.
@@ -1704,7 +1709,7 @@ export async function computeAgentCalls(
   agent: string,
   dateFrom: string | null | undefined,
   dateTo: string | null | undefined,
-  opts: { direction?: string | null; status?: string | null; page?: number; pageSize?: number } = {},
+  opts: { direction?: string | null; status?: string | null; page?: number; pageSize?: number; own?: boolean } = {},
 ): Promise<Row> {
   const [df, dt] = defaultDates(dateFrom, dateTo);
   const pageSize = Math.max(1, opts.pageSize ?? 50);
@@ -1712,6 +1717,13 @@ export async function computeAgentCalls(
   const wantStatus = opts.status ? drilldownStatusFilter(opts.status) : null;
   const agentNames = await getAgentNames();
   const rows = await agentCallRows(agent, df, dt);
+  const credited = (r: Row): boolean => {
+    const ct = pyStr(dget(r, 'call_type', ''));
+    return sgetOr(r, 'extension') === agent || (ct !== 'IN' && ct !== 'OUT' && sget(r, 'src') === agent);
+  };
+  // Calls credited to someone else that this agent still answered a leg of (then transferred).
+  const others = rows.filter((r) => !credited(r)).map((r) => sgetOr(r, 'linkedid')).filter(Boolean);
+  const tookPart = others.length ? await dbm.linkedidsWithExtensions(others, [agent], { answered: true }) : new Set<string>();
 
   const byDirection = new Map<string, AgentDirectionSummary>(AGENT_CALL_DIRECTIONS.map((d) => [d, {
     direction: d, calls: 0, answered: 0, missed: 0, not_connected: 0, talk_secs: 0,
@@ -1721,8 +1733,10 @@ export async function computeAgentCalls(
   for (const r of rows) {
     const ct = pyStr(dget(r, 'call_type', ''));
     const direction: AgentCallDirection = ct === 'IN' || ct === 'OUT' ? ct : 'INTERNAL';
-    const isHandled = sgetOr(r, 'extension') === agent || (direction === 'INTERNAL' && sget(r, 'src') === agent);
+    const isHandled = credited(r) || tookPart.has(sgetOr(r, 'linkedid'));
     const status = pyStr(dget(r, 'status', '') ?? '');
+    // Rang this agent, a colleague answered: not theirs to see in their own view.
+    if (opts.own && !isHandled && status === ANSWERED) continue;
     const agentStatus = isHandled ? status : MISSED;
 
     const sum = byDirection.get(direction) as AgentDirectionSummary;
