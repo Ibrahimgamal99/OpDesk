@@ -76,7 +76,7 @@ export function AgentCallsView({ agent, dateRange, mine = false }: { agent: stri
       params.set('page_size', String(PAGE_SIZE));
       return analyticsGet<AgentCallsResponse>(`/api/analytics/${mine ? 'my-calls' : 'agent-calls'}?${params}`);
     },
-    [agent, mine, dateRange, direction, status, page],
+    [agent, mine, dateRange.from, dateRange.to, direction, status, page],
   );
 
   const directions = data?.directions ?? [];
