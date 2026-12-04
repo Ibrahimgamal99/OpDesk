@@ -107,22 +107,35 @@ export function datedTerms(
 
 /**
  * Of these calls, the ones with a leg of one of `extensions` that started inside that
- * extension's periods (the list's own periods, see core/scope withPeriods).
+ * extension's periods (the list's own periods, see core/scope withPeriods). `answered`: only
+ * legs that were answered, so a queue ring the extension let go by does not count.
  */
-export async function linkedidsWithExtensions(linkedids: string[], extensions: readonly unknown[]): Promise<Set<string>> {
+export async function linkedidsWithExtensions(
+  linkedids: string[],
+  extensions: readonly unknown[],
+  opts: { answered?: boolean } = {},
+): Promise<Set<string>> {
   const out = new Set<string>();
   if (!linkedids.length || !extensions.length) return out;
   const terms = datedTerms(extensions.map(pyStr), periodsOf(extensions), cdrExtensionMatch);
   const sql = terms.map((t) => t[0]).join(' OR ');
   const params = terms.flatMap((t) => t[1]);
-  const rows = await query(
-    `SELECT DISTINCT linkedid FROM cdr WHERE linkedid IN (${placeholders(linkedids.length)}) AND (${sql})`,
-    [...linkedids, ...params],
-    'cdr',
-  );
-  for (const r of rows) out.add(pyStr(r.linkedid));
+  const answered = opts.answered ? " AND disposition = 'ANSWERED'" : '';
+  // A filtered Call History scan can hand over tens of thousands of calls: keep each
+  // statement well under the 65 535 placeholders a prepared statement may carry.
+  for (let i = 0; i < linkedids.length; i += LINKEDID_CHUNK) {
+    const chunk = linkedids.slice(i, i + LINKEDID_CHUNK);
+    const rows = await query(
+      `SELECT DISTINCT linkedid FROM cdr WHERE linkedid IN (${placeholders(chunk.length)}) AND (${sql})${answered}`,
+      [...chunk, ...params],
+      'cdr',
+    );
+    for (const r of rows) out.add(pyStr(r.linkedid));
+  }
   return out;
 }
+
+const LINKEDID_CHUNK = 2000;
 
 // ===========================================================================
 // Call History search

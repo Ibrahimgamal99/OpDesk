@@ -18,7 +18,7 @@ import type { Request } from 'express';
 import { auditRequest } from '../../core/audit';
 import { getLogger } from '../../core/logger';
 import { dateIso } from '../../core/py';
-import { assertCallVisible, callVisible, historyExtensions, historyQueues, isUnrestricted, type ScopeLike } from '../../core/scope';
+import { assertCallVisible, assertRecordingVisible, historyExtensions, historyQueues, isUnrestricted, recordingVisible, type ScopeLike } from '../../core/scope';
 import { apikeyPrincipalById, principalFromUserId } from '../../core/security';
 import * as dbm from '../../db/db-manager';
 import { LimitValueError, ReportQueryTimeoutError } from '../../db/db-manager';
@@ -382,7 +382,7 @@ export class CallHistoryController {
     const p = principal(req);
     let legs = await dbm.getCallLegs({ uniqueid: callId });
     if (!legs.length) legs = await dbm.getCallLegs({ linkedid: callId });
-    await assertCallVisible(p, legs);
+    await assertRecordingVisible(p, legs);
     assertNotHiddenSupervision(p, legs);
     if (!legs.length) throw new HttpError(404, 'Call not found');
     const leg = legs.some((l) => String(l.uniqueid ?? '') === callId) ? callId : String(legs[0].uniqueid ?? '');
@@ -407,7 +407,7 @@ export class CallHistoryController {
     const p = principal(req);
     if (historyExtensions(p) !== null) {
       const legs = await dbm.getCallLegs({ uniqueid });
-      await assertCallVisible(p, legs);
+      await assertRecordingVisible(p, legs);
       assertNotHiddenSupervision(p, legs);
     }
     let data: Row | null;
@@ -632,7 +632,7 @@ export class CallHistoryController {
     if (resolved.status !== undefined || !resolved.path) throw new HttpError(404, 'Recording not found');
     if (historyExtensions(owner) !== null) {
       const legs = await dbm.getCallLegs({ recordingfile: pyBasename(resolved.path) });
-      if (!callVisible(owner, legs)) throw new HttpError(403, 'Not allowed to view this call');
+      if (!recordingVisible(owner, legs)) throw new HttpError(403, 'Not allowed to view this call');
     }
     return recordingFile(resolved.path);
   }
@@ -655,7 +655,7 @@ async function authorizedRecordingPath(req: Request, filePath: string): Promise<
   const p = principal(req);
   if (historyExtensions(p) !== null) {
     const legs = await dbm.getCallLegs({ recordingfile: pyBasename(resolved.path) });
-    await assertCallVisible(p, legs);
+    await assertRecordingVisible(p, legs);
     assertNotHiddenSupervision(p, legs);
   }
   return resolved.path;
