@@ -74,7 +74,7 @@ export function AgentTimelineModal({ agent, name, dateRange, onClose }: Props) {
       params.set('agent', agent);
       return analyticsGet<AgentTimeline>(`/api/analytics/agent-adherence/timeline?${params}`);
     },
-    [agent, dateRange],
+    [agent, dateRange.from, dateRange.to],
   );
 
   const sessions = data?.sessions ?? [];
