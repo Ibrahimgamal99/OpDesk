@@ -15,6 +15,8 @@ import { closePools } from '../src/db/pool';
 import * as pbx from '../src/db/manager/pbx';
 import * as users from '../src/db/manager/users';
 import * as groups from '../src/db/manager/groups';
+import * as scopeHistory from '../src/db/manager/scope-history';
+import { getUserScope } from '../src/core/security';
 import * as platform from '../src/db/manager/platform';
 import * as ops from '../src/db/manager/ops';
 import { missingTables } from '../src/db/migrate';
@@ -89,12 +91,10 @@ async function main(): Promise<void> {
   await run(`getUserMonitorModes(${uid})`, () => users.getUserMonitorModes(uid));
   await run(`getUserWebrtcCredentials(${uid})`, () => users.getUserWebrtcCredentials(uid));
   await run(`getAgentNameByExtension(${uext})`, () => users.getAgentNameByExtension(uext));
-  await run(`getUserGroupIds(${uid})`, () => users.getUserGroupIds(uid));
-  await run(`getUserAgentsAndQueues(${uid})`, () => users.getUserAgentsAndQueues(uid), (v) => JSON.stringify(v));
-  await run(`getGroupIdsForAgent(${uext})`, () => users.getGroupIdsForAgent(uext));
-  await run(`getAgentGroupScope(${uext})`, () => users.getAgentGroupScope(uext), (v) => JSON.stringify(v));
   await run(`getAgentLoginQueues(${uext})`, () => users.getAgentLoginQueues(uext));
-  for (const x of all || []) await run(`getUserLiveScope(${x.id})`, () => users.getUserLiveScope(x.id), (v) => JSON.stringify(v));
+  for (const x of all || []) await run(`getUserScope(${x.id})`, () => getUserScope(x.id), (v) => JSON.stringify(v));
+  await run('currentAgentGroups', () => scopeHistory.currentAgentGroups(), (v) => JSON.stringify([...(v as Map<string, number[]>)]));
+  await run(`agentGroupHistory(${uext})`, () => scopeHistory.agentGroupHistory(uext));
   await run('verifyUserPassword(bad hash)', () => users.verifyUserPassword('not-a-hash', 'x'));
 
   // groups

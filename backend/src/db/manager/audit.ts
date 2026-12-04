@@ -198,3 +198,25 @@ export async function listAuditLog(opts: AuditLogFilter & { limit?: unknown; bef
   const last = entries[entries.length - 1];
   return { entries, next_before_id: more && last ? Number(last.id) : null };
 }
+
+/** The audit retention (days) when the setting is missing or not a positive number. */
+export const DEFAULT_AUDIT_RETENTION_DAYS = 365;
+
+/**
+ * Delete audit rows older than `days`, 10 000 at a time (a big first prune must not hold a
+ * long lock). The number of rows removed; 0 on error (logged).
+ */
+export async function pruneAuditLog(days: number): Promise<number> {
+  if (!Number.isFinite(days) || days <= 0) return 0;
+  let removed = 0;
+  try {
+    for (;;) {
+      const res = await execute('DELETE FROM audit_log WHERE created_at < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 10000', [Math.floor(days)]);
+      removed += res.affectedRows;
+      if (res.affectedRows < 10000) break;
+    }
+  } catch (e) {
+    log.warning('Error pruning audit_log: %s', e);
+  }
+  return removed;
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, RefreshCw, ScrollText, Tag, Boxes, ChevronDown } from 'lucide-react';
+import { Loader2, RefreshCw, ScrollText, Tag, Boxes, ChevronDown, Clock } from 'lucide-react';
 import { fetchWithAuth } from '../auth';
 import { messageOf, raiseFor } from '../lib/api';
 import type { AuditLogEntry } from '../types';
@@ -24,7 +24,10 @@ import '../styles/settings-extra.css';
 const PAGE_SIZE = 50;
 
 /** The actions the backend records today; the facets can add others. */
-const ACTIONS = ['create', 'update', 'delete', 'apply', 'login', 'logout'];
+const ACTIONS = ['create', 'update', 'delete', 'apply', 'login', 'logout', 'live', 'denied', 'play', 'download', 'export'];
+
+/** How long audit rows are kept (AUDIT_RETENTION_DAYS; the server prunes nightly). */
+const RETENTION_CHOICES = [90, 180, 365, 730, 1825];
 
 type Facets = { action?: Record<string, number>; entity_type?: Record<string, number> };
 
@@ -58,6 +61,34 @@ export function AuditPanel({ tabStrip }: { tabStrip: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** AUDIT_RETENTION_DAYS; null until read (or when it could not be). */
+  const [retention, setRetention] = useState<number | null>(null);
+
+  useEffect(() => {
+    fetchWithAuth('/api/settings/AUDIT_RETENTION_DAYS')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        const n = Number.parseInt(String(d?.value ?? ''), 10);
+        setRetention(Number.isFinite(n) && n > 0 ? n : 365);
+      })
+      .catch(() => setRetention(null));
+  }, []);
+
+  const saveRetention = async (days: number) => {
+    const before = retention;
+    setRetention(days);
+    try {
+      const res = await fetchWithAuth('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ AUDIT_RETENTION_DAYS: String(days) }),
+      });
+      if (!res.ok) await raiseFor(res);
+    } catch (e) {
+      setRetention(before);
+      setError(messageOf(e, t('audit.retentionFailed', 'Could not save how long entries are kept.')));
+    }
+  };
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [facets, setFacets] = useState<Facets | null>(null);
 
@@ -138,7 +169,7 @@ export function AuditPanel({ tabStrip }: { tabStrip: React.ReactNode }) {
   const actionBadge = (a: string) => {
     // An action is a category, so it reads as info; only the two with a clear verdict
     // (something added, something removed) take a semantic tone.
-    const tone: BadgeTone = a === 'delete' ? 'danger' : a === 'create' ? 'success' : 'info';
+    const tone: BadgeTone = a === 'delete' || a === 'denied' ? 'danger' : a === 'create' ? 'success' : 'info';
     return <Badge tone={tone}>{actionLabel(a)}</Badge>;
   };
 
@@ -239,10 +270,25 @@ export function AuditPanel({ tabStrip }: { tabStrip: React.ReactNode }) {
             </>
           }
           actions={
+            <>
+            {retention !== null && (
+              <Dropdown
+                size="md"
+                value={String(retention)}
+                onChange={v => saveRetention(Number(v))}
+                ariaLabel={t('audit.retention', 'Keep entries for')}
+                icon={Clock}
+                options={[...new Set([...RETENTION_CHOICES, retention])].sort((a, b) => a - b).map(d => ({
+                  value: String(d),
+                  label: t('audit.retentionDays', 'Keep {{count}} days', { count: d }),
+                }))}
+              />
+            )}
             <button type="button" className="btn btn-ghost" onClick={load} disabled={loading}>
               {loading ? <Loader2 size={14} className="spinner" /> : <RefreshCw size={14} />}
               {t('common.refresh', 'Refresh')}
             </button>
+            </>
           }
         />
       }

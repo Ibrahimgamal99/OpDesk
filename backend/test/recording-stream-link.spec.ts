@@ -7,8 +7,16 @@ describe('stream link tokens', () => {
   const now = Date.now();
   const exp = Math.floor(now / 1000) + STREAM_LINK_TTL_SECS;
 
-  it('verifies to the file it was signed for', () => {
-    expect(verifyStreamToken(signStreamToken(file, exp), now)).toBe(file);
+  it('verifies to the file it was signed for, and who asked for it', () => {
+    expect(verifyStreamToken(signStreamToken(file, exp), now)).toEqual({ file, userId: null, keyId: null });
+    expect(verifyStreamToken(signStreamToken(file, exp, { u: 7 }), now)).toEqual({ file, userId: 7, keyId: null });
+    expect(verifyStreamToken(signStreamToken(file, exp, { k: 3 }), now)).toEqual({ file, userId: null, keyId: 3 });
+  });
+
+  it('refuses a link whose owner was swapped', () => {
+    const [, sig] = signStreamToken(file, exp, { u: 7 }).split('.');
+    const other = Buffer.from(JSON.stringify({ f: file, e: exp, u: 1 })).toString('base64url');
+    expect(verifyStreamToken(`${other}.${sig}`, now)).toBeNull();
   });
 
   it('refuses an expired link', () => {

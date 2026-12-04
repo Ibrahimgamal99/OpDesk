@@ -12,7 +12,7 @@ import { liveExtensions, liveQueues } from '../../core/event-bridge';
 import { setRedactedAuditDetail } from '../../core/audit';
 import { getLogger } from '../../core/logger';
 import { dateIso, isoformat } from '../../core/py';
-import { historyExtensions } from '../../core/scope';
+import { canControlExtension, historyExtensions, periodsOf } from '../../core/scope';
 import { computeExtensionReport } from '../../services/analytics';
 import { runtime } from '../../core/runtime';
 import * as dbm from '../../db/db-manager';
@@ -68,8 +68,12 @@ export class LiveController {
   @Auth({ scope: 'calls:read' })
   async getExtensions(@Req() req: Request) {
     const monitor = requireMonitor();
-    const allowed = liveExtensions(principal(req) as never);
+    const p = principal(req);
+    const allowed = liveExtensions(p as never);
     const allowSet = allowed === null ? null : new Set(allowed);
+    // An agent sees colleagues as presence only: on a call or not, never the call itself.
+    const own = String(p.extension ?? '').trim();
+    const details = (ext: string) => !p.presence_only || ext === own;
     const extensions: Record<string, unknown>[] = [];
     for (const ext of monitor.monitored) {
       if (allowSet !== null && !allowSet.has(ext)) continue;
@@ -81,7 +85,7 @@ export class LiveController {
         extension: ext,
         status: Object.prototype.hasOwnProperty.call(extData, 'Status') ? extData['Status'] : '-1',
         in_call: live,
-        call_info: live && Object.keys(callInfo).length ? jsonable(callInfo) : null,
+        call_info: live && details(ext) && Object.keys(callInfo).length ? jsonable(callInfo) : null,
       });
     }
     return { extensions };
@@ -99,7 +103,7 @@ export class LiveController {
   async getExtensionsTodayStats(@Req() req: Request) {
     const scope = historyExtensions(principal(req));
     const today = dateIso(new Date());
-    const key = `${today}|${scope === null ? '*' : [...scope].sort().join(',')}`;
+    const key = `${today}|${scope === null ? '*' : [...scope].sort().join(',')}|${JSON.stringify(periodsOf(scope))}`;
     const hit = todayStatsCache.get(key);
     if (hit && Date.now() - hit.at < TODAY_STATS_TTL_MS) return hit.data;
     const rows = await computeExtensionReport(today, today, scope);
@@ -115,10 +119,13 @@ export class LiveController {
   async getActiveCalls(@Req() req: Request) {
     const monitor = requireMonitor();
     await monitor.syncActiveCalls();
-    const allowed = liveExtensions(principal(req) as never);
+    const p = principal(req);
+    const allowed = liveExtensions(p as never);
+    const own = String(p.extension ?? '').trim();
     const calls: Record<string, unknown> = {};
     for (const [ext, info] of monitor.activeCalls) {
       if (allowed !== null && !allowed.includes(ext)) continue;
+      if (p.presence_only && ext !== own) continue;
       if (info['ended']) continue;
       calls[ext] = jsonable(info);
     }
@@ -160,8 +167,11 @@ export class LiveController {
   @Auth({ scope: 'calls:read' })
   async getQueues(@Req() req: Request) {
     const monitor = requireMonitor();
-    const allowed = liveQueues(principal(req) as never);
-    const exts = liveExtensions(principal(req) as never);
+    const p = principal(req);
+    const allowed = liveQueues(p as never);
+    const own = String(p.extension ?? '').trim();
+    // An agent: the queue summary and their own member only, never the waiting callers.
+    const exts = p.presence_only ? (own ? [own] : []) : liveExtensions(p as never);
     const ok = (q: string) => notDefault(q) && (allowed === null || allowed.includes(q));
     const mine = (iface: string) => exts === null || exts.includes(extFromInterface(iface));
     const queues: Record<string, unknown> = {};
@@ -175,7 +185,7 @@ export class LiveController {
       if (ok(m.queue) && mine(m.interface || '')) members[k] = jsonable({ ...m, status: monitor.memberStatus(m), pause_reason: m.pause_reason || '' });
     }
     const entries: Record<string, unknown> = {};
-    for (const [k, e] of monitor.queueEntries) if (ok(e.queue)) entries[k] = jsonable(e);
+    if (!p.presence_only) for (const [k, e] of monitor.queueEntries) if (ok(e.queue)) entries[k] = jsonable(e);
     return { queues, members, entries };
   }
 
@@ -253,12 +263,8 @@ export class LiveController {
     // require_scope lets any JWT through with no role check: without this, any agent
     // could dial from a colleague's phone.
     const user = principal(req);
-    if (!user.api_key && user.role !== 'admin') {
-      const own = String(user.extension || '');
-      const allowed = user.role === 'agent' ? [] : user.allowed_agent_extensions || [];
-      if (ext !== own && !allowed.includes(ext)) {
-        throw new HttpError(403, 'Not permitted to originate calls from this extension');
-      }
+    if (!canControlExtension(user, ext)) {
+      throw new HttpError(403, 'Not permitted to originate calls from this extension');
     }
 
     const num = normalizeDialNumber(body.number);

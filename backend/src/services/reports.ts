@@ -112,7 +112,9 @@ export async function queueMembership(df: string, dt: string, allowedQueues: Sco
   try {
     const rows = await query(
       `SELECT DISTINCT ga.agent_ext, gq.queue_extension
-         FROM group_agents ga JOIN group_queues gq ON gq.group_id = ga.group_id`,
+         FROM agent_group_history ga
+         JOIN queue_group_history gq ON gq.group_id = ga.group_id AND gq.effective_to IS NULL
+        WHERE ga.effective_to IS NULL`,
     );
     for (const r of rows) add(pyStr(r.agent_ext), pyStr(r.queue_extension));
   } catch (e) {

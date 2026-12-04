@@ -599,8 +599,6 @@ function ExtensionCard({ row, ctx, menuReasons }: { row: ExtensionRow; ctx: RowC
         )}
       </div>
 
-      <TodayLine ext={extension.extension} name={extension.name || extension.extension} ctx={ctx} />
-
       {extension.call_info && (isInCall || isRinging) && (
         <div className="extension-info">
           <CallLine ext={extension} />

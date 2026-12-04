@@ -393,6 +393,9 @@ export function QueuesPanel({ queues, members, entries, extensions, agentStates,
                     </span>
                     <Badge tone={queue.calls_waiting === 0 ? 'success' : 'warning'} icon={<Phone size={14} />}>
                       {t('queues.waiting', { count: queue.calls_waiting })}
+                      {queue.calls_waiting > 0 && (queue.longest_wait_secs ?? 0) > 0 && (
+                        <span className="u-mono" title={t('queues.longestWait', 'Longest wait')}> · {fmtTimer(queue.longest_wait_secs ?? 0)}</span>
+                      )}
                     </Badge>
                   </div>
 

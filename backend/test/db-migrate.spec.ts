@@ -7,7 +7,7 @@
 
 jest.mock('../src/db/pool', () => {
   const actual = jest.requireActual('../src/db/pool');
-  return { ...actual, query: jest.fn(), queryOne: jest.fn(), execute: jest.fn() };
+  return { ...actual, query: jest.fn(), queryOne: jest.fn(), execute: jest.fn(), withTransaction: jest.fn(async (fn: (c: unknown) => unknown) => fn('tx')) };
 });
 
 const serverConn = { query: jest.fn(), end: jest.fn(async () => undefined) };
@@ -53,8 +53,8 @@ describe('schema.sql', () => {
   it('defines every OpDesk table, call_vad and audit_log included, and nothing else', () => {
     expect(new Set(tables)).toEqual(
       new Set([
-        'OpDesk_settings', 'users', 'user_monitor_modes', 'agents', 'queues', 'groups', 'user_groups', 'group_agents',
-        'group_queues', 'call_notifications', 'call_vad', 'call_supervision', 'device_tokens', 'sip_push_bindings',
+        'OpDesk_settings', 'users', 'user_monitor_modes', 'agents', 'queues', 'groups', 'agent_group_history',
+        'queue_group_history', 'user_extension_history', 'scope_grants', 'call_notifications', 'call_vad', 'call_supervision', 'device_tokens', 'sip_push_bindings',
         'pause_reasons', 'agent_activity', 'extension_registration', 'queue_login', 'extension_dnd', 'analytics_sla_settings', 'analytics_fcr_settings', 'analytics_hourly',
         'analytics_daily', 'analytics_agent_daily', 'api_keys', 'webhook_deliveries', 'contacts', 'audit_log', 'call_leg_qos',
       ]),
@@ -310,7 +310,7 @@ describe('migrate', () => {
   it('retries a table whose FK target failed on the first pass', async () => {
     let first = true;
     ex.mockImplementation(async (sql: string) => {
-      if (/CREATE TABLE IF NOT EXISTS group_agents/.test(sql) && first) {
+      if (/CREATE TABLE IF NOT EXISTS agent_group_history/.test(sql) && first) {
         first = false;
         throw Object.assign(new Error('fk'), { errno: 1005, sqlState: 'HY000' });
       }
@@ -333,5 +333,67 @@ describe('OPDESK_SKIP_MIGRATION', () => {
     } finally {
       delete process.env.OPDESK_SKIP_MIGRATION;
     }
+  });
+});
+
+describe('migrateScopeHistory (undated group links -> dated scope, once)', () => {
+  const legacy = (present: string[]) =>
+    q1.mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('information_schema.TABLES')) return present.includes(String(params?.[0])) ? { found: 1 } : null;
+      if (sql.includes('AS n')) return { n: datedRows };
+      return null;
+    });
+  let datedRows = 0;
+  const sqls = () => ex.mock.calls.map((c) => String(c[0]));
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    datedRows = 0;
+    ex.mockResolvedValue({ affectedRows: 0 });
+    (pool.withTransaction as jest.Mock).mockImplementation(async (fn: (c: unknown) => unknown) => fn('tx'));
+  });
+
+  it('does nothing on a database without the old tables (fresh install, or already moved)', async () => {
+    legacy([]);
+    expect(await mig.migrateScopeHistory()).toBe('none');
+    expect(ex).not.toHaveBeenCalled();
+  });
+
+  it('copies everything from the beginning of time in one transaction, then drops the old tables', async () => {
+    legacy(['user_groups', 'group_agents', 'group_queues']);
+    expect(await mig.migrateScopeHistory()).toBe('copied');
+    const all = sqls();
+    const inserts = all.filter((x) => x.startsWith('INSERT'));
+    expect(inserts.some((x) => x.includes('INTO user_extension_history'))).toBe(true);
+    expect(inserts.some((x) => x.includes('INTO agent_group_history') && x.includes('group_agents') && x.includes("u.role = 'agent'"))).toBe(true);
+    expect(inserts.some((x) => x.includes('INTO queue_group_history'))).toBe(true);
+    expect(inserts.filter((x) => x.includes('INTO scope_grants')).length).toBe(3); // groups, and the old per-user extensions / queues
+    for (const c of ex.mock.calls.filter((c) => String(c[0]).startsWith('INSERT'))) {
+      expect(c[1]).toEqual([mig.EPOCH]);
+      expect(c[2]).toBe('tx');
+    }
+    // The drops come after the copy, outside the transaction.
+    const firstDrop = all.findIndex((x) => x.startsWith('DROP TABLE'));
+    expect(firstDrop).toBeGreaterThan(all.findIndex((x) => x.startsWith('INSERT')));
+    expect(all.filter((x) => x.startsWith('DROP TABLE'))).toEqual([
+      'DROP TABLE IF EXISTS user_groups', 'DROP TABLE IF EXISTS group_agents', 'DROP TABLE IF EXISTS group_queues',
+    ]);
+  });
+
+  it('after a restart between the copy and the drop, only drops', async () => {
+    legacy(['group_queues']);
+    datedRows = 7;
+    expect(await mig.migrateScopeHistory()).toBe('dropped');
+    expect(sqls()).toEqual(['DROP TABLE IF EXISTS group_queues']);
+  });
+
+  it('a failed copy leaves the old tables in place (the next start tries again)', async () => {
+    legacy(['user_groups', 'group_agents', 'group_queues']);
+    ex.mockImplementation(async (sql: string) => {
+      if (sql.includes('INTO queue_group_history')) throw new Error('boom');
+      return { affectedRows: 0 };
+    });
+    await expect(mig.migrateScopeHistory()).rejects.toThrow('boom');
+    expect(sqls().some((x) => x.startsWith('DROP'))).toBe(false);
   });
 });

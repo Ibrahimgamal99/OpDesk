@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Save, Plus, Pencil, Trash2, Shield, Phone, List, Group, ChevronDown, Users,
+  Save, Plus, Pencil, Archive, Shield, Phone, List, Group, ChevronDown, Users, History,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, getUser } from '../auth';
@@ -13,9 +13,20 @@ import {
 export interface OpDeskGroup {
   id: number;
   name: string;
+  /** Current agent extensions (one group per agent). */
   agent_extensions: string[];
   queues: { extension: string; queue_name: string }[];
-  user_ids: number[];
+  /** Supervisors assigned to the group (set from the user form). */
+  supervisors: { user_id: number; can_control: boolean }[];
+  /** Agents still in another group too, carried over from before one group per agent. */
+  conflicts: string[];
+}
+
+interface MembershipRow {
+  group_id: number;
+  group_name: string;
+  from: string | null;
+  to: string | null;
 }
 
 interface AgentOption {
@@ -47,8 +58,14 @@ const EMPTY_FORM = {
   name: '',
   agent_extensions: [] as string[],
   queue_extensions: [] as string[],
-  user_ids: [] as string[],
 };
+
+/** '1970-01-01 …' is "from the beginning" (carried over from before history was kept). */
+function periodLabel(v: string | null, t: (k: string, d: string) => string): string {
+  if (!v) return t('groups.history.now', 'now');
+  if (v.startsWith('1970-01-01')) return t('groups.history.start', 'the start');
+  return v.slice(0, 16);
+}
 
 export function GroupsPanel(props: GroupsPanelProps) {
   const { t } = useTranslation();
@@ -68,6 +85,7 @@ export function GroupsPanel(props: GroupsPanelProps) {
   const [formOpen, setFormOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [form, setForm] = useState(EMPTY_FORM);
+  const [historyFor, setHistoryFor] = useState<{ ext: string; rows: MembershipRow[] } | null>(null);
 
   // Open create form with name pre-filled when arriving from Users "Create new group"
   useEffect(() => {
@@ -141,7 +159,6 @@ export function GroupsPanel(props: GroupsPanelProps) {
       name: g.name,
       agent_extensions: g.agent_extensions || [],
       queue_extensions: (g.queues || []).map(q => q.extension),
-      user_ids: (g.user_ids || []).map(String),
     });
     setFormOpen(true);
   };
@@ -162,7 +179,6 @@ export function GroupsPanel(props: GroupsPanelProps) {
             name: form.name,
             agent_extensions: form.agent_extensions,
             queue_extensions: form.queue_extensions,
-            user_ids: form.user_ids.map(Number),
           }),
         });
         if (!res.ok) await raiseFor(res);
@@ -175,7 +191,6 @@ export function GroupsPanel(props: GroupsPanelProps) {
             name: form.name.trim(),
             agent_extensions: form.agent_extensions,
             queue_extensions: form.queue_extensions,
-            user_ids: form.user_ids.map(Number),
           }),
         });
         if (!res.ok) await raiseFor(res);
@@ -190,9 +205,9 @@ export function GroupsPanel(props: GroupsPanelProps) {
 
   const handleDelete = async (g: OpDeskGroup) => {
     const ok = await confirm({
-      title: t('groups.deleteTitle', 'Delete group?'),
-      message: t('groups.deleteConfirm', { name: g.name }),
-      confirmLabel: t('common.delete', 'Delete'),
+      title: t('groups.archiveTitle', 'Archive group?'),
+      message: t('groups.archiveConfirm', '"{{name}}" disappears from the lists and its queues and supervisors are unlinked now. Its call history stays.', { name: g.name }),
+      confirmLabel: t('groups.archive', 'Archive'),
       cancelLabel: t('common.cancel', 'Cancel'),
     });
     if (!ok) return;
@@ -202,13 +217,48 @@ export function GroupsPanel(props: GroupsPanelProps) {
         method: 'DELETE',
       });
       if (!res.ok) await raiseFor(res);
-      setMessage({ type: 'success', text: t('groups.groupDeleted') });
+      setMessage({ type: 'success', text: t('groups.groupArchived', 'Group archived') });
       resetForm();
       loadData({ keepMessage: true });
     } catch (err: unknown) {
       setMessage({ type: 'error', text: err instanceof Error ? err.message : t('common.deleteFailed', 'Delete failed') });
     }
   };
+
+  /** Settle an agent in one group (null = no group), effective now. */
+  const moveAgent = async (ext: string, groupId: number | null) => {
+    setMessage(null);
+    try {
+      const res = await fetchWithAuth(`/api/settings/agent-membership/${encodeURIComponent(ext)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group_id: groupId }),
+      });
+      if (!res.ok) await raiseFor(res);
+      setMessage({ type: 'success', text: t('groups.agentMoved', 'Extension {{ext}} updated', { ext }) });
+      loadData({ keepMessage: true });
+    } catch (err: unknown) {
+      setMessage({ type: 'error', text: err instanceof Error ? err.message : t('common.requestFailed', 'Request failed') });
+    }
+  };
+
+  const openHistory = async (ext: string) => {
+    try {
+      const res = await fetchWithAuth(`/api/settings/agent-membership/${encodeURIComponent(ext)}/history`);
+      if (!res.ok) await raiseFor(res);
+      const d = await res.json();
+      setHistoryFor({ ext, rows: d.history || [] });
+    } catch (err: unknown) {
+      setMessage({ type: 'error', text: err instanceof Error ? err.message : t('common.requestFailed', 'Request failed') });
+    }
+  };
+
+  /** Each agent extension's current group(s). */
+  const groupsOfAgent = useMemo(() => {
+    const m = new Map<string, OpDeskGroup[]>();
+    for (const g of groups) for (const ext of g.agent_extensions || []) m.set(ext, [...(m.get(ext) ?? []), g]);
+    return m;
+  }, [groups]);
 
   // Member labels are built once here and used by BOTH the filter and the row,
   // so searching can never disagree with what the expanded row lists.
@@ -219,7 +269,10 @@ export function GroupsPanel(props: GroupsPanelProps) {
   const queueLabelsFor = useCallback((g: OpDeskGroup) =>
     (g.queues || []).map(q => q.queue_name || q.extension), []);
   const userLabelsFor = useCallback((g: OpDeskGroup) =>
-    (g.user_ids || []).map(uid => users.find(x => x.id === uid)?.username ?? String(uid)), [users]);
+    (g.supervisors || []).map(s => {
+      const name = users.find(x => x.id === s.user_id)?.username ?? String(s.user_id);
+      return s.can_control ? name : `${name} · ${t('groups.viewOnly', 'view only')}`;
+    }), [users, t]);
 
   // Above the early returns: hooks cannot live after one. Members are searchable
   // as well as the name — "which group has extension 1005" is the question this
@@ -251,23 +304,20 @@ export function GroupsPanel(props: GroupsPanelProps) {
     );
   }
 
-  const agentOptions = agents.map(a => ({
-    value: a.extension,
-    label: `${a.extension} ${a.name !== a.extension ? a.name : ''}`.trim() || a.extension,
-  }));
+  // An agent already in another group is tagged with it: adding them here moves them.
+  const agentOptions = agents.map(a => {
+    const base = `${a.extension} ${a.name !== a.extension ? a.name : ''}`.trim() || a.extension;
+    const elsewhere = (groupsOfAgent.get(a.extension) ?? []).filter(g => g.id !== editingGroup?.id).map(g => g.name);
+    return { value: a.extension, label: elsewhere.length ? `${base} · ${t('groups.inGroup', 'in {{name}}', { name: elsewhere.join(', ') })}` : base };
+  });
+  const noGroup = agents.filter(a => !groupsOfAgent.has(a.extension));
+  const conflicts = [...new Set(groups.flatMap(g => g.conflicts || []))];
+  const movingIn = form.agent_extensions.filter(ext =>
+    (groupsOfAgent.get(ext) ?? []).some(g => g.id !== editingGroup?.id));
   const queueOptions = queues.map(q => ({
     value: q.extension,
     label: `${q.extension} ${q.queue_name !== q.extension ? q.queue_name : ''}`.trim() || q.extension,
   }));
-  // The picker offers supervisors: an agent reaches the team through its extension
-  // in Members, and an admin already sees everything. Anyone else already in the
-  // group stays listed, tagged with their role, so saving never drops them silently.
-  const supervisorOptions = users
-    .filter(u => u.role === 'supervisor' || form.user_ids.includes(String(u.id)))
-    .map(u => ({
-      value: String(u.id),
-      label: u.role === 'supervisor' ? u.username : `${u.username} · ${t(`users.roles.${u.role}`, u.role)}`,
-    }));
 
   const toggleExpanded = (id: number) => setExpandedGroupId(prev => (prev === id ? null : id));
 
@@ -316,6 +366,22 @@ export function GroupsPanel(props: GroupsPanelProps) {
           they belong to the form and show at the top of its body. */}
       {!formOpen && <Alert tone={message?.type === 'success' ? 'success' : 'error'}>{message?.text}</Alert>}
 
+      {conflicts.length > 0 && (
+        <Alert tone="warning" className="u-mb-4">
+          <p className="u-mb-2">{t('groups.conflictsIntro', 'These agents are still in more than one group (from before one group per agent). Pick the group each one belongs to:')}</p>
+          {conflicts.map(ext => (
+            <div key={ext} className="u-row u-wrap u-gap-1 u-mb-1">
+              <b className="u-mono">{ext}</b>
+              {(groupsOfAgent.get(ext) ?? []).map(g => (
+                <button key={g.id} type="button" className="btn btn-sm" onClick={() => moveAgent(ext, g.id)}>
+                  {t('groups.keepIn', 'Keep in {{name}}', { name: g.name })}
+                </button>
+              ))}
+            </div>
+          ))}
+        </Alert>
+      )}
+
       <Table
         framed
         caption={t('groups.title')}
@@ -348,7 +414,12 @@ export function GroupsPanel(props: GroupsPanelProps) {
             cell: g => memberCell(
               expandedGroupId === g.id,
               t('groups.membersCount', { count: g.agent_extensions?.length ?? 0 }),
-              agentLabelsFor(g).map((label, i) => <Badge key={i} tone="primary" title={label}>{label}</Badge>),
+              agentLabelsFor(g).map((label, i) => (
+                <button key={i} type="button" className="btn btn-ghost btn-sm" title={t('groups.history.open', 'Group history')}
+                        onClick={e => { e.stopPropagation(); openHistory(g.agent_extensions[i]); }}>
+                  <Badge tone="primary">{label}</Badge>
+                </button>
+              )),
             ),
           },
           {
@@ -363,7 +434,7 @@ export function GroupsPanel(props: GroupsPanelProps) {
             key: 'users', header: t('groups.supervisors'),
             cell: g => memberCell(
               expandedGroupId === g.id,
-              t('groups.supervisorsCount', { count: g.user_ids?.length ?? 0 }),
+              t('groups.supervisorsCount', { count: g.supervisors?.length ?? 0 }),
               userLabelsFor(g).map((label, i) => <Badge key={i} title={label}>{label}</Badge>),
             ),
           },
@@ -384,16 +455,53 @@ export function GroupsPanel(props: GroupsPanelProps) {
                   type="button"
                   className="btn btn-ghost btn-danger btn-sm btn-icon"
                   onClick={e => { e.stopPropagation(); handleDelete(g); }}
-                  title={t('groups.deleteConfirm', { name: g.name })}
-                  aria-label={t('common.delete', 'Delete')}
+                  // A group with agents cannot be archived: move them first.
+                  disabled={(g.agent_extensions?.length ?? 0) > 0}
+                  title={(g.agent_extensions?.length ?? 0) > 0
+                    ? t('groups.archiveHasAgents', 'Move its agents to another group first')
+                    : t('groups.archive', 'Archive')}
+                  aria-label={t('groups.archive', 'Archive')}
                 >
-                  <Trash2 size={14} />
+                  <Archive size={14} />
                 </button>
               </div>
             ),
           },
         ]}
       />
+
+      {noGroup.length > 0 && (
+        <section className="u-mt-4" aria-label={t('groups.noGroup', 'No group')}>
+          <h3 className="u-text-sm u-fg-muted u-mb-2">{t('groups.noGroupCount', 'No group ({{count}})', { count: noGroup.length })}</h3>
+          <div className="u-row u-wrap u-gap-1">
+            {noGroup.map(a => (
+              <Badge key={a.extension} title={a.name}>{a.extension}{a.name && a.name !== a.extension ? ` ${a.name}` : ''}</Badge>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <Modal
+        open={historyFor !== null}
+        onClose={() => setHistoryFor(null)}
+        title={t('groups.history.title', 'Group history of {{ext}}', { ext: historyFor?.ext ?? '' })}
+        icon={<History size={16} />}
+      >
+        {historyFor && (historyFor.rows.length === 0
+          ? <EmptyState icon={History} title={t('groups.history.none', 'Never in a group')} />
+          : (
+            <Table
+              caption={t('groups.history.title', 'Group history of {{ext}}', { ext: historyFor.ext })}
+              rows={historyFor.rows}
+              rowKey={(r: MembershipRow) => `${r.group_id}-${r.from}`}
+              columns={[
+                { key: 'group', header: t('groups.groupName'), primary: true, cell: (r: MembershipRow) => r.group_name },
+                { key: 'from', header: t('groups.history.from', 'From'), cell: (r: MembershipRow) => <span className="u-mono">{periodLabel(r.from, t)}</span> },
+                { key: 'to', header: t('groups.history.to', 'To'), cell: (r: MembershipRow) => <span className="u-mono">{periodLabel(r.to, t)}</span> },
+              ]}
+            />
+          ))}
+      </Modal>
 
       <Modal
         open={formOpen}
@@ -445,6 +553,11 @@ export function GroupsPanel(props: GroupsPanelProps) {
                 />
               </FormField>
             </FormRow>
+            {movingIn.length > 0 && (
+              <Alert tone="warning" className="u-mb-2">
+                {t('groups.movingIn', 'Saving moves {{list}} out of their current group, from now on. Their past calls stay with that group.', { list: movingIn.join(', ') })}
+              </Alert>
+            )}
             <FormRow single>
               <FormField label={t('groups.queues')} hint={t('groups.queuesHint')}>
                 <Dropdown multiple size="md"
@@ -460,21 +573,15 @@ export function GroupsPanel(props: GroupsPanelProps) {
             </FormRow>
           </FormSection>
 
-          <FormSection title={t('groups.supervisors')}>
-            <FormRow single>
-              <FormField label={t('groups.supervisors')} hint={t('groups.supervisorsHint')}>
-                <Dropdown multiple size="md"
-                  icon={Shield}
-                  options={supervisorOptions}
-                  value={form.user_ids}
-                  onChange={user_ids => setForm(f => ({ ...f, user_ids }))}
-                  placeholder={t('groups.selectSupervisors')}
-                  emptyMessage={t('groups.noSupervisors')}
-                  ariaLabel={t('groups.supervisors')}
-                />
-              </FormField>
-            </FormRow>
-          </FormSection>
+          {editingGroup && (
+            <FormSection title={t('groups.supervisors')}>
+              <p className="u-text-sm u-fg-muted">
+                {userLabelsFor(editingGroup).join(', ') || t('common.none')}
+                {' · '}
+                {t('groups.supervisorsFromUsers', 'Supervisors are assigned from their user (Users → Edit).')}
+              </p>
+            </FormSection>
+          )}
         </form>
       </Modal>
       {confirmDialog}

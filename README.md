@@ -121,7 +121,18 @@ The installer pulls the latest code, keeps `backend/.env`, `cert/`, the HTTPS po
 
 - The pull is fast-forward only: if files under `/opt/OpDesk` were edited on the server, the update stops. Run `git status` there to see them, then keep or discard them before updating.
 - Press **Ctrl+F5** in the browser after an update to load the new version.
-- Docker: `git pull && docker compose up --build -d`.
+- Before restarting, the installer saves a copy of the OpDesk database to `/var/backups/opdesk-update-<date>/` (the last 5 are kept). To restore one: `zcat /var/backups/opdesk-update-<date>/OpDesk.sql.gz | sudo mysql`.
+- Docker: back up first (`mysqldump --single-transaction OpDesk | gzip > opdesk-$(date +%F).sql.gz`), then `git pull && docker compose up --build -d`.
+
+#### Updating to the team scope release
+
+Group membership and supervisor scope now keep their dates, so who may see a past call never changes after the fact:
+
+- The first start copies the old group links into the new tables, all from "the beginning", so nobody loses what they saw, then drops the old tables. If the copy fails, nothing changes and it tries again on the next start.
+- An agent belongs to one group. Agents that were in several groups stay in all of them until an admin picks one (a banner on the Groups tab lists them).
+- Supervisors are assigned groups, queues and single extensions from their user, each with a **May control** switch (unticked = view and listen only).
+- Agents see their colleagues as presence only (status, break reason, DND).
+- API clients: user rows carry `grants` (supervisors) and `group_ids` (agents) instead of `agent_extensions` / `queue_names`; `PUT /api/settings/users/:id` takes `grants` / `group_id`; groups carry `supervisors` and `conflicts` instead of `user_ids`; deleting a group archives it (409 while it has agents); `PUT /api/settings/agent-membership/:ext` moves one agent. API keys can be limited with `grants`.
 
 More in the [installation guide](docs/guides/installation.md#updating). Upgrading from the Python backend (1.x)? See [the upgrade notes](docs/guides/installation.md#upgrading-from-the-python-backend-opdesk-1x).
 

@@ -22,6 +22,7 @@
  */
 
 import { getLogger, pyStr } from '../core/logger';
+import { inScopeAt, isUnbounded, periodsOf, type Period } from '../core/scope';
 import { dateIso, floorDiv, isoformat, mysqlDatetime, pyInt, pyMod, pyRound, sleep, truthy } from '../core/py';
 import { execute, placeholders, query, queryOne, withTransaction, type Params, type Row } from '../db/pool';
 import * as dbm from '../db/db-manager';
@@ -723,8 +724,7 @@ function queueWait(r: Row): number {
  */
 export function queueScopeFilter(rows: Row[], allowedQueues: Scope): Row[] {
   if (allowedQueues === null || allowedQueues === undefined) return rows;
-  const allowedQ = new Set(allowedQueues.map(String));
-  return rows.filter((r) => !(isQueueCall(r) && !allowedQ.has(sget(r, 'dst'))));
+  return rows.filter((r) => !(isQueueCall(r) && !inScopeAt(allowedQueues, sget(r, 'dst'), r.calldate)));
 }
 
 export interface QueueKpis {
@@ -1090,9 +1090,10 @@ export async function periodCallLogRows(
   const rows = await callLog({
     dateFrom,
     dateTo,
-    allowedExtensions: allowedAgents != null ? [...allowedAgents] : null,
+    // The lists themselves, not copies: they carry their periods (core/scope withPeriods).
+    allowedExtensions: allowedAgents != null ? allowedAgents : null,
     // A supervisor's queues: their abandoned calls reached no agent, yet are theirs to see.
-    allowedQueues: allowedAgents != null && allowedQueues != null ? [...allowedQueues] : null,
+    allowedQueues: allowedAgents != null && allowedQueues != null ? allowedQueues : null,
     enrich: false,
     outcomes,
   });
@@ -1449,7 +1450,7 @@ export async function computeAgentPerformance(
   for (const r of allRows) {
     const ext = sgetOr(r, 'extension');
     if (!ext || !isDigits(ext)) continue;
-    if (inScope && !inScope.has(ext)) continue;
+    if (inScope && !inScopeAt(allowedAgents, ext, r.calldate)) continue;
     if (!byAgentTotal.has(ext) && !byAgentInternal.has(ext)) seen.push(ext);
 
     const callType = dget<unknown>(r, 'call_type', '');
@@ -1508,7 +1509,7 @@ export async function computeAgentPerformance(
     const before = await periodCallLogRows(trendDays[0], addDaysYmd(df, -1), null, allowedAgents);
     for (const r of before) {
       const ext = sgetOr(r, 'extension');
-      if (!ext || (inScope && !inScope.has(ext)) || !rowAnswered(r) || !truthy(r.calldate)) continue;
+      if (!ext || (inScope && !inScopeAt(allowedAgents, ext, r.calldate)) || !rowAnswered(r) || !truthy(r.calldate)) continue;
       const callType = dget<unknown>(r, 'call_type', '');
       if (callType !== 'IN' && callType !== 'OUT') continue;
       let days = dailyTrend.get(ext);
@@ -1606,14 +1607,14 @@ export async function computeExtensionReport(
   };
   for (const e of pbx) if (!inScope || inScope.has(e)) get(e);
   const rows = await periodCallLogRows(df, dt, null, allowedExtensions);
-  const want = (ext: string) => !!ext && isDigits(ext) && (!inScope || inScope.has(ext));
+  const want = (ext: string, at: unknown) => !!ext && isDigits(ext) && (!inScope || inScopeAt(allowedExtensions, ext, at));
   for (const r of rows) {
     const ext = sgetOr(r, 'extension');
     const type = dget<unknown>(r, 'call_type', '');
     const answered = rowAnswered(r);
     const talk = answered ? intOr0(dget(r, 'talk', null)) : 0;
     if (type === 'IN' || type === 'OUT') {
-      if (!want(ext)) continue;
+      if (!want(ext, r.calldate)) continue;
       const st = get(ext);
       st.total_calls += 1;
       if (type === 'IN') {
@@ -2521,6 +2522,36 @@ export interface Segment {
  * failure is raised, not swallowed: an empty list here would read as "this agent did not
  * work", and the report would render its empty state over a dead DB.
  */
+/**
+ * Cut presence segments to the periods each extension was in the caller's scope (an agent who
+ * changed groups mid-shift counts for each team only for their own part of it). Lists without
+ * periods pass through unchanged.
+ */
+export function clipToPeriods<T extends { started_at: Date; ended_at: Date | null }>(
+  rows: T[],
+  extOf: (r: T) => string,
+  allowed: Scope | undefined,
+): T[] {
+  const periods = periodsOf(allowed);
+  if (!periods) return rows;
+  const at = (v: string) => new Date(v.replace(' ', 'T'));
+  const out: T[] = [];
+  for (const r of rows) {
+    const ps = periods[extOf(r)];
+    if (isUnbounded(ps)) {
+      out.push(r);
+      continue;
+    }
+    for (const [from, to] of ps as Period[]) {
+      const start = from && wall(at(from)) > wall(r.started_at) ? at(from) : r.started_at;
+      let end = r.ended_at;
+      if (to && (end === null || wall(at(to)) < wall(end))) end = at(to);
+      if (end === null || wall(end) > wall(start)) out.push({ ...r, started_at: start, ended_at: end });
+    }
+  }
+  return out;
+}
+
 export async function segmentRows(
   windowStart: string,
   windowEnd: string,
@@ -2557,7 +2588,7 @@ export async function segmentRows(
     if (sa !== sb) return sa < sb ? -1 : 1;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
-  return rows;
+  return opts.agentExt ? rows : clipToPeriods(rows, (r) => pyStr(r.agent_ext), opts.allowedAgents);
 }
 
 export interface Session {
@@ -2811,7 +2842,8 @@ export async function sideSegments(
         ${SEGMENT_LIMIT_SQL}`,
       [windowEnd, windowStart, ...params],
     );
-    for (const r of rows.reverse()) {
+    const kept = opts.agentExt ? rows : clipToPeriods(rows as Array<Row & { started_at: Date; ended_at: Date | null }>, (r) => pyStr(r.ext), opts.allowedAgents);
+    for (const r of kept.reverse()) {
       pushTo(out, pyStr(r.ext), {
         ext: pyStr(r.ext),
         started_at: r.started_at as Date,
@@ -2830,9 +2862,10 @@ export async function agentsWithQueues(): Promise<Set<string>> {
   try {
     const rows = await query(
       `SELECT DISTINCT ga.agent_ext
-         FROM group_agents ga
-         JOIN group_queues gq ON gq.group_id = ga.group_id
-         JOIN queues q ON q.extension = gq.queue_extension`,
+         FROM agent_group_history ga
+         JOIN queue_group_history gq ON gq.group_id = ga.group_id AND gq.effective_to IS NULL
+         JOIN queues q ON q.extension = gq.queue_extension
+        WHERE ga.effective_to IS NULL`,
     );
     return new Set(rows.map((r) => pyStr(r.agent_ext)).filter(Boolean));
   } catch (e) {
@@ -2885,7 +2918,7 @@ export async function outboundByExtension(df: string, dt: string, allowedAgents:
     const inScope = allowedAgents === null || allowedAgents === undefined ? null : new Set(allowedAgents.map(String));
     for (const r of await periodCallLogRows(df, dt, null, allowedAgents ?? null)) {
       const ext = sgetOr(r, 'extension');
-      if (!ext || !isDigits(ext) || (inScope && !inScope.has(ext))) continue;
+      if (!ext || !isDigits(ext) || (inScope && !inScopeAt(allowedAgents, ext, r.calldate))) continue;
       if (dget<unknown>(r, 'call_type', '') !== 'OUT') continue;
       let o = out.get(ext);
       if (!o) out.set(ext, (o = { calls: 0, talk_secs: 0 }));

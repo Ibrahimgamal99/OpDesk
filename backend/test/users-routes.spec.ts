@@ -7,14 +7,17 @@ jest.mock(
     getUserById: jest.fn(),
     getUserByUsername: jest.fn(),
     getUserByExtension: jest.fn(),
-    getUserAgentsAndQueues: jest.fn(async () => [['100'], ['q1']]),
-    getUserGroupIds: jest.fn(async () => [2]),
-    getGroupIdsForAgent: jest.fn(async () => []),
+    listGrants: jest.fn(async () => []),
+    grantsByUser: jest.fn(async (ids: number[]) => new Map(ids.map((id) => [id, [{ type: 'group', key: '2', can_control: true }]]))),
+    currentAgentGroups: jest.fn(async () => new Map()),
+    setGrants: jest.fn(async () => true),
+    moveAgent: jest.fn(async () => true),
+    getGroup: jest.fn(async (id: number) => ({ id })),
+    parseGrants: jest.requireActual('../src/db/manager/scope-history').parseGrants,
     getExtensionsFromDb: jest.fn(async () => ['100', '101', '102']),
     createUser: jest.fn(),
     updateUser: jest.fn(),
     deleteUser: jest.fn(),
-    setUserGroups: jest.fn(),
     setExtensionSecretInPbx: jest.fn(async () => true),
     setExtensionNameInPbx: jest.fn(async () => 1),
     extensionExistsInPbx: jest.fn(async () => true),
@@ -59,24 +62,23 @@ beforeEach(() => {
   (runtime as { monitor: unknown }).monitor = null;
 });
 
-test('rows carry monitor_mode (first of monitor_modes) next to the access lists', async () => {
+test('rows carry monitor_mode (first of monitor_modes) and a supervisor their grants', async () => {
   mocked(dbm.getAllUsers).mockResolvedValue([{ ...USER }, { ...USER, id: 8, monitor_modes: [] }]);
   const { users } = await ctl.apiListUsers(req());
-  expect(users[0]).toEqual({ ...USER, monitor_mode: 'whisper', agent_extensions: ['100'], queue_names: ['q1'], group_ids: [2] });
+  expect(users[0]).toEqual({ ...USER, monitor_mode: 'whisper', grants: [{ type: 'group', key: '2', can_control: true }], group_ids: [] });
   expect(users[1].monitor_mode).toBe('listen');
 });
 
-test('a supervisor sees their team agents with only their own groups, agents and queues', async () => {
-  const SUP = { id: 5, username: 'sue', role: 'supervisor', extension: '200', allowed_agent_extensions: ['100', '101'], allowed_queue_names: ['q1'] };
+test('a supervisor sees their current team agents with only their own groups', async () => {
+  const SUP = { id: 5, username: 'sue', role: 'supervisor', extension: '200', live_agent_extensions: ['100', '101'] };
   const AGENT = { ...USER, role: 'agent', monitor_modes: [] };
   mocked(dbm.getAllUsers).mockResolvedValueOnce([AGENT, { ...AGENT, id: 9, extension: '300' }, { ...USER, id: 10, extension: '101' }]);
-  // The agent is also in group 4 (another team): its agent 300 and queue q9 come with it.
-  mocked(dbm.getUserAgentsAndQueues).mockResolvedValueOnce([['100', '300'], ['q1', 'q9']]);
-  mocked(dbm.getUserGroupIds).mockResolvedValueOnce([2]).mockResolvedValueOnce([]); // the supervisor's, then the agent account's
-  mocked(dbm.getGroupIdsForAgent).mockResolvedValueOnce([2, 4]);
+  // 100 is still carried over in group 4 (another team) too: that group is not shown to them.
+  mocked(dbm.currentAgentGroups).mockResolvedValueOnce(new Map([['100', [2, 4]]]));
+  mocked(dbm.listGrants).mockResolvedValueOnce([{ type: 'group', key: '2', can_control: true }]);
   const { users } = await ctl.apiListUsers(req({ principal: SUP }));
   expect(users.map((u) => u.id)).toEqual([7]);
-  expect(users[0]).toMatchObject({ agent_extensions: ['100'], queue_names: ['q1'], group_ids: [2] });
+  expect(users[0]).toMatchObject({ group_ids: [2], grants: [] });
 });
 
 test('get: 404 for an unknown id', async () => {
@@ -87,7 +89,8 @@ test('get: 404 for an unknown id', async () => {
 describe('create', () => {
   test('stores the user, its groups, and syncs the PBX display name', async () => {
     mocked(dbm.createUser).mockResolvedValue(7);
-    const r = req({ body: { username: ' ann ', password: 'pw123456', name: 'Ann', extension: '100', monitor_modes: ['whisper'], group_ids: [2] } });
+    const grants = [{ type: 'group', key: '2', can_control: false }, { type: 'extension', key: '105' }];
+    const r = req({ body: { username: ' ann ', password: 'pw123456', name: 'Ann', extension: '100', monitor_modes: ['whisper'], grants } });
     const out = await ctl.apiCreateUser(r);
     // The audit detail names the user and says a password was set, never which.
     expect((r as { auditDetail?: unknown }).auditDetail).toEqual({
@@ -97,7 +100,8 @@ describe('create', () => {
       extension: '100',
       role: 'supervisor',
       monitor_modes: ['whisper'],
-      group_ids: [2],
+      grants,
+      group_id: null,
       password: '********',
     });
     expect(dbm.createUser).toHaveBeenCalledWith('ann', 'pw123456', {
@@ -107,7 +111,12 @@ describe('create', () => {
       monitorMode: 'listen',
       monitorModes: ['whisper'],
     });
-    expect(dbm.setUserGroups).toHaveBeenCalledWith(7, [2]);
+    expect(dbm.setGrants).toHaveBeenCalledWith(
+      { userId: 7 },
+      [{ type: 'group', key: '2', can_control: false }, { type: 'extension', key: '105', can_control: true }],
+      1,
+    );
+    expect(dbm.moveAgent).not.toHaveBeenCalled();
     // The sign-in password is OpDesk's only: the extension keeps its SIP secret.
     expect(dbm.setExtensionSecretInPbx).not.toHaveBeenCalled();
     expect(dbm.setExtensionNameInPbx).toHaveBeenCalledWith('100', 'Ann');
@@ -143,12 +152,31 @@ describe('create', () => {
 });
 
 describe('update', () => {
-  test('an admin role forces every monitor mode; groups replaced only when sent', async () => {
+  test('an admin role forces every monitor mode; grants replaced only when sent', async () => {
     await ctl.apiUpdateUser(req({ params: { user_id: '7' }, body: { role: 'admin', monitor_modes: ['listen'] } }));
     expect(dbm.updateUser).toHaveBeenCalledWith(7, expect.objectContaining({ role: 'admin', monitorModes: ['listen', 'whisper', 'barge'] }));
-    expect(dbm.setUserGroups).not.toHaveBeenCalled();
-    await ctl.apiUpdateUser(req({ params: { user_id: '7' }, body: { group_ids: [] } }));
-    expect(dbm.setUserGroups).toHaveBeenCalledWith(7, []);
+    expect(dbm.setGrants).not.toHaveBeenCalled();
+    await ctl.apiUpdateUser(req({ params: { user_id: '7' }, body: { grants: [] } }));
+    expect(dbm.setGrants).toHaveBeenCalledWith({ userId: 7 }, [], 1);
+  });
+
+  test("an agent's group_id moves their extension, effective now; null leaves them with no group", async () => {
+    mocked(dbm.getUserById).mockResolvedValue({ ...USER, role: 'agent' });
+    await ctl.apiUpdateUser(req({ params: { user_id: '7' }, body: { group_id: 3 } }));
+    expect(dbm.moveAgent).toHaveBeenCalledWith('100', 3, 1);
+    await ctl.apiUpdateUser(req({ params: { user_id: '7' }, body: { group_id: null } }));
+    expect(dbm.moveAgent).toHaveBeenLastCalledWith('100', null, 1);
+    // A field left out moves nobody; grants do not apply to an agent.
+    mocked(dbm.moveAgent).mockClear();
+    await ctl.apiUpdateUser(req({ params: { user_id: '7' }, body: { name: 'X', grants: [{ type: 'group', key: '2' }] } }));
+    expect(dbm.moveAgent).not.toHaveBeenCalled();
+    expect(dbm.setGrants).not.toHaveBeenCalled();
+  });
+
+  test('an unknown group is a 400', async () => {
+    mocked(dbm.getUserById).mockResolvedValue({ ...USER, role: 'agent' });
+    mocked(dbm.getGroup).mockResolvedValueOnce(null);
+    await expect(ctl.apiUpdateUser(req({ params: { user_id: '7' }, body: { group_id: 99 } }))).rejects.toMatchObject({ status: 400 });
   });
 
   test('a password changes the sign-in password only, never the SIP secret', async () => {
@@ -335,9 +363,9 @@ describe('agents', () => {
 
   test('non-admins see their own and allowed extensions only', async () => {
     mocked(dbm.getAgentsList).mockResolvedValue(AGENTS);
-    const sup = { id: 4, role: 'supervisor', extension: '101', allowed_agent_extensions: ['102'] };
+    const sup = { id: 4, role: 'supervisor', extension: '101', live_agent_extensions: ['102'] };
     expect((await ctl.apiListAgents(req({ principal: sup }))).agents.map((a: { extension: string }) => a.extension)).toEqual(['101', '102']);
-    const agent = { id: 5, role: 'agent', extension: '100', allowed_agent_extensions: ['100'] };
+    const agent = { id: 5, role: 'agent', extension: '100', live_agent_extensions: ['100'] };
     expect((await ctl.apiListAgents(req({ principal: agent }))).agents).toEqual([AGENTS[0]]);
   });
 });
@@ -372,12 +400,7 @@ describe('an extension the user loses', () => {
 });
 
 describe("a supervisor's team (read-only)", () => {
-  const SUP = { id: 5, username: 'sue', role: 'supervisor', extension: '200', allowed_agent_extensions: ['100'] };
-
-  beforeEach(() => {
-    mocked(dbm.getUserGroupIds).mockResolvedValue([2, 3]);
-    mocked(dbm.getGroupIdsForAgent).mockResolvedValue([]);
-  });
+  const SUP = { id: 5, username: 'sue', role: 'supervisor', extension: '200', live_agent_extensions: ['100'] };
 
   test('the list shows only the agents of their groups', async () => {
     mocked(dbm.getAllUsers).mockResolvedValue([
@@ -389,9 +412,8 @@ describe("a supervisor's team (read-only)", () => {
     expect(users.map((u) => u.id)).toEqual([1]);
   });
 
-  test('an agent row shows the groups of its extension', async () => {
-    mocked(dbm.getUserGroupIds).mockResolvedValue([]);
-    mocked(dbm.getGroupIdsForAgent).mockResolvedValue([4]);
+  test('an agent row shows the group of its extension', async () => {
+    mocked(dbm.currentAgentGroups).mockResolvedValue(new Map([['100', [4]]]));
     mocked(dbm.getAllUsers).mockResolvedValue([{ ...USER, role: 'agent' }]);
     const { users } = await ctl.apiListUsers(req());
     expect(users[0].group_ids).toEqual([4]);

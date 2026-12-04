@@ -6,7 +6,7 @@ import {
   MicVocal, MoreHorizontal, Pause, Phone, Play, UserPlus,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { getAllowedMonitorModes } from '../auth';
+import { canControlExtension, getAllowedMonitorModes } from '../auth';
 import type { ActionMessage, AgentStateInfo, Extension, PauseReason } from '../types';
 import type { SuperviseMode } from './SuperviseActions';
 import { Popover } from './ui';
@@ -58,6 +58,8 @@ export function ExtensionActionsMenu({
   const isAgent = !!agentState?.is_agent;
   const queueOn = !!agentState?.queue_logged_in;
   const allowed = getAllowedMonitorModes();
+  // A view-only assignment: watch and listen, but no break, queue or DND changes.
+  const mayControl = canControlExtension(ext);
 
   const close = () => { setOpen(false); setReasonsOpen(false); };
   const act = (msg: Record<string, unknown> & { action: string }) => { sendAction({ ...msg, agent: ext }); close(); };
@@ -96,7 +98,9 @@ export function ExtensionActionsMenu({
         </button>
       ))}
 
-      {busy ? (
+      {!mayControl ? (
+        <div className="status-menu-note">{t('extActions.viewOnly', 'View only: you can watch this extension, not change it.')}</div>
+      ) : busy ? (
         <div className="status-menu-note">{t('extActions.lockedOnCall', 'Break, queue and DND unlock when the call ends.')}</div>
       ) : !online ? (
         <div className="status-menu-note">{t('extActions.offline', 'The phone is offline. Its status changes when it registers.')}</div>

@@ -86,46 +86,82 @@ CREATE TABLE IF NOT EXISTS queues (
     INDEX idx_queue_name (queue_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Groups table
+-- Groups table. An archived group (archived_at set) keeps its history rows but is hidden
+-- from the lists; it can no longer be assigned.
 -- FIX: created_at changed from DATETIME to TIMESTAMP for MariaDB 5.5 compatibility.
 CREATE TABLE IF NOT EXISTS groups (
     id INT PRIMARY KEY AUTO_INCREMENT,
     name VARCHAR(100) UNIQUE NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    archived_at DATETIME NULL DEFAULT NULL,
 
     INDEX idx_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Junction: users <-> groups (optionally override monitor_mode per group)
-CREATE TABLE IF NOT EXISTS user_groups (
-    user_id INT,
-    group_id INT,
-    -- NULL = use user's default monitor_mode; otherwise overrides for this group. Values must match user_monitor_modes: listen, whisper, barge.
-    monitor_mode ENUM('listen', 'whisper', 'barge') NULL DEFAULT NULL,
-    PRIMARY KEY (user_id, group_id),
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
-    INDEX idx_group (group_id)
+-- -----------------------------------------------------------------------------
+-- Dated scope. Every row below covers [effective_from, effective_to): a call leg belongs
+-- to the row when the leg STARTED inside that period. effective_to NULL = still current.
+-- '1970-01-01 00:00:00' as effective_from means "from the beginning" (rows carried over
+-- from before history was kept). Nothing is deleted: a change closes the open row and
+-- opens a new one, so who could see a past call never changes after the fact.
+-- -----------------------------------------------------------------------------
+
+-- An agent extension's group. At most one open row per extension (the app closes the old
+-- row in the same transaction that opens the new one). No FK to agents: pruning the agents
+-- table must never delete history.
+CREATE TABLE IF NOT EXISTS agent_group_history (
+    id             INT PRIMARY KEY AUTO_INCREMENT,
+    agent_ext      VARCHAR(20) NOT NULL,
+    group_id       INT NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to   DATETIME NULL DEFAULT NULL,
+    created_by     INT NULL,
+    INDEX idx_agh_ext (agent_ext, effective_to),
+    INDEX idx_agh_group (group_id, effective_to),
+    FOREIGN KEY (group_id) REFERENCES groups(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Junction: groups <-> agents
-CREATE TABLE IF NOT EXISTS group_agents (
-    group_id INT,
-    agent_ext VARCHAR(20),
-    PRIMARY KEY (group_id, agent_ext),
-    FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
-    FOREIGN KEY (agent_ext) REFERENCES agents(extension) ON DELETE CASCADE,
-    INDEX idx_agent (agent_ext)
+-- A queue's link to a group (a queue may serve several groups).
+CREATE TABLE IF NOT EXISTS queue_group_history (
+    id              INT PRIMARY KEY AUTO_INCREMENT,
+    queue_extension VARCHAR(20) NOT NULL,
+    group_id        INT NOT NULL,
+    effective_from  DATETIME NOT NULL,
+    effective_to    DATETIME NULL DEFAULT NULL,
+    created_by      INT NULL,
+    INDEX idx_qgh_queue (queue_extension, effective_to),
+    INDEX idx_qgh_group (group_id, effective_to),
+    FOREIGN KEY (group_id) REFERENCES groups(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Junction: groups <-> queues (uses queues.extension like group_agents uses agents.extension)
-CREATE TABLE IF NOT EXISTS group_queues (
-    group_id INT,
-    queue_extension VARCHAR(20),
-    PRIMARY KEY (group_id, queue_extension),
-    FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
-    FOREIGN KEY (queue_extension) REFERENCES queues(extension) ON DELETE CASCADE,
-    INDEX idx_queue (queue_extension)
+-- Which user held which extension, and when (an agent sees their extension's calls only
+-- from the day it was given to them). users.extension stays the current value.
+CREATE TABLE IF NOT EXISTS user_extension_history (
+    id             INT PRIMARY KEY AUTO_INCREMENT,
+    user_id        INT NOT NULL,
+    extension      VARCHAR(20) NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to   DATETIME NULL DEFAULT NULL,
+    INDEX idx_ueh_user (user_id, effective_to),
+    INDEX idx_ueh_ext (extension)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- What a supervisor (user_id) or a limited API key (api_key_id) is responsible for: a
+-- group, a queue or a single extension. can_control = 0 is view only (and listen/whisper/
+-- barge per the user's monitor modes): no state changes or call control.
+CREATE TABLE IF NOT EXISTS scope_grants (
+    id             INT PRIMARY KEY AUTO_INCREMENT,
+    user_id        INT NULL,
+    api_key_id     INT NULL,
+    type           ENUM('group', 'queue', 'extension') NOT NULL,
+    resource_key   VARCHAR(20) NOT NULL,     -- groups.id, a queue extension, or an extension
+    can_control    TINYINT(1) NOT NULL DEFAULT 1,
+    effective_from DATETIME NOT NULL,
+    effective_to   DATETIME NULL DEFAULT NULL,
+    created_by     INT NULL,
+    INDEX idx_sg_user (user_id, effective_to),
+    INDEX idx_sg_key (api_key_id, effective_to),
+    INDEX idx_sg_resource (type, resource_key, effective_to)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =============================================================================
@@ -182,6 +218,7 @@ CREATE TABLE IF NOT EXISTS call_supervision (
     target_extension      VARCHAR(20) NULL,              -- the spied-on agent's extension
     supervisor_extension  VARCHAR(20) NULL,              -- the supervisor doing listen/whisper/barge
     mode                  ENUM('listen','whisper','barge') NOT NULL DEFAULT 'listen',
+    supervisor_user_id    INT NULL,                      -- the OpDesk user who started it (NULL: a feature code)
     created_at            TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_spy_linkedid (spy_linkedid),
     INDEX idx_target_linkedid (target_linkedid),

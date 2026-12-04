@@ -1,6 +1,8 @@
 /**
- * Settings: groups (admin only). A group ties agent extensions and queues to the users who
- * supervise them; group membership is what the supervisor and agent scopes are built from.
+ * Settings: groups (admin only). A group is a team: its agent extensions (one group per agent)
+ * and the queues it serves. Supervisors are assigned to groups from the user form (grants).
+ * Every change is dated (db/manager/scope-history.ts), so who could see a past call never
+ * changes after the fact.
  */
 
 import { Controller, Req } from '@nestjs/common';
@@ -9,10 +11,11 @@ import { setRedactedAuditDetail } from '../../core/audit';
 import { getLogger } from '../../core/logger';
 import { runtime } from '../../core/runtime';
 import * as security from '../../core/security';
+import { sqlTs } from '../../core/scope';
 import { ConnectionScope, scopeFromPrincipal } from '../../core/ws-manager';
 import * as dbm from '../../db/db-manager';
 import { HttpError } from '../http-error';
-import { Auth, Delete, Get, Post, Put } from '../routing';
+import { Auth, Delete, Get, Post, Put, principal } from '../routing';
 import { parseBody, pInt, v } from '../validation';
 
 export const log = getLogger('api.routes.groups');
@@ -21,14 +24,16 @@ export const CreateGroupBody = v.model({
   name: v.str(),
   agent_extensions: v.list().nullish(),
   queue_extensions: v.list().nullish(),
-  user_ids: v.list().nullish(),
 });
 
 export const UpdateGroupBody = v.model({
   name: v.str().nullish(),
   agent_extensions: v.list().nullish(),
   queue_extensions: v.list().nullish(),
-  user_ids: v.list().nullish(),
+});
+
+export const MembershipBody = v.model({
+  group_id: v.int().nullable(),
 });
 
 /**
@@ -86,16 +91,22 @@ async function refreshAgentPresence(...groups: ({ agent_extensions?: unknown[] }
   }
 }
 
+/** Group ids the given extensions are in now (to refresh the groups they leave). */
+async function groupsOf(exts: unknown[]): Promise<number[]> {
+  const map = await dbm.currentAgentGroups();
+  return [...new Set(exts.flatMap((e) => map.get(String(e).trim()) ?? []))];
+}
+
 @Controller()
 export class GroupsController {
-  /** List all groups with agents, queues, and user ids. Auto `user_%` groups are hidden. */
+  /** List the groups (not archived) with their current agents, queues, supervisors and conflicts. */
   @Get('/api/settings/groups')
   @Auth('admin')
   async apiListGroups() {
     return { groups: await dbm.getGroupsList() };
   }
 
-  /** Get one group (auto groups included). */
+  /** Get one group. */
   @Get('/api/settings/groups/:group_id')
   @Auth('admin')
   async apiGetGroup(@Req() req: Request) {
@@ -106,8 +117,8 @@ export class GroupsController {
   }
 
   /**
-   * Create a group with name, agents, queues, users. A duplicate name is a 409
-   * group.record.conflict (FastAPI answered 400 with the same code).
+   * Create a group with name, agents and queues. An agent added here leaves their old group.
+   * A duplicate name is a 409 group.record.conflict.
    */
   @Post('/api/settings/groups')
   @Auth('admin')
@@ -118,9 +129,10 @@ export class GroupsController {
     await assertNameFree(name, null);
     const gid = await dbm.createGroup(name);
     if (!gid) throw new HttpError(409, 'Group name may already exist');
-    if (body.agent_extensions && body.agent_extensions.length) await dbm.setGroupAgents(gid, body.agent_extensions);
-    if (body.queue_extensions && body.queue_extensions.length) await dbm.setGroupQueues(gid, body.queue_extensions);
-    if (body.user_ids !== null && body.user_ids !== undefined) await dbm.setGroupUsers(gid, body.user_ids);
+    const actor = principal(req).id;
+    const left = await groupsOf(body.agent_extensions ?? []);
+    if (body.agent_extensions && body.agent_extensions.length) await dbm.setGroupAgents(gid, body.agent_extensions, actor);
+    if (body.queue_extensions && body.queue_extensions.length) await dbm.setGroupQueues(gid, body.queue_extensions, actor);
     await refreshLiveScopes();
     await refreshAgentPresence(await dbm.getGroup(gid));
     setRedactedAuditDetail(req, {
@@ -128,12 +140,15 @@ export class GroupsController {
       name,
       agent_extensions: body.agent_extensions ?? [],
       queue_extensions: body.queue_extensions ?? [],
-      user_ids: body.user_ids ?? null,
+      ...(left.length ? { moved_from_groups: left } : {}),
     });
     return dbm.getGroup(gid);
   }
 
-  /** Update group name, agents, queues, users. Each list sent replaces that membership. */
+  /**
+   * Update group name, agents, queues. Each list sent replaces the current one, effective
+   * now: an agent added leaves their old group, an agent taken out is left with no group.
+   */
   @Put('/api/settings/groups/:group_id')
   @Auth('admin')
   async apiUpdateGroup(@Req() req: Request) {
@@ -141,6 +156,7 @@ export class GroupsController {
     const body = parseBody(UpdateGroupBody, req.body);
     const g = await dbm.getGroup(groupId);
     if (!g) throw new HttpError(404, 'Group not found');
+    const actor = principal(req).id;
     if (body.name !== null && body.name !== undefined) {
       // A blank name is ignored, as before.
       const name = (body.name || '').trim();
@@ -149,37 +165,78 @@ export class GroupsController {
         await dbm.updateGroup(groupId, name);
       }
     }
+    const left = (await groupsOf(body.agent_extensions ?? [])).filter((id) => id !== groupId);
     if (body.agent_extensions !== null && body.agent_extensions !== undefined) {
-      await dbm.setGroupAgents(groupId, body.agent_extensions);
+      if (!(await dbm.setGroupAgents(groupId, body.agent_extensions, actor))) throw new HttpError(500, 'Could not save the agents');
     }
     if (body.queue_extensions !== null && body.queue_extensions !== undefined) {
-      await dbm.setGroupQueues(groupId, body.queue_extensions);
+      if (!(await dbm.setGroupQueues(groupId, body.queue_extensions, actor))) throw new HttpError(500, 'Could not save the queues');
     }
-    if (body.user_ids !== null && body.user_ids !== undefined) await dbm.setGroupUsers(groupId, body.user_ids);
     await refreshLiveScopes();
     // Everyone before and after: an agent taken out of the group leaves its queues too.
     await refreshAgentPresence(g, await dbm.getGroup(groupId));
-    // The lists sent replace the membership; the ones left out were not touched.
     setRedactedAuditDetail(req, {
-      before: { name: g.name },
+      before: { name: g.name, agent_extensions: g.agent_extensions, queues: g.queues.map((q) => q.extension) },
       name: body.name ?? null,
       agent_extensions: body.agent_extensions ?? null,
       queue_extensions: body.queue_extensions ?? null,
-      user_ids: body.user_ids ?? null,
+      ...(left.length ? { moved_from_groups: left } : {}),
     });
     return dbm.getGroup(groupId);
   }
 
-  /** Delete a group. Auto `user_%` groups cannot be deleted (404). */
+  /**
+   * Delete = archive: the group disappears from the lists, its queue links and supervisor
+   * assignments end now, its history stays. A group that still has agents is a 409.
+   */
   @Delete('/api/settings/groups/:group_id')
   @Auth('admin')
   async apiDeleteGroup(@Req() req: Request) {
     const groupId = pInt(req.params.group_id, 'group_id');
     const before = await dbm.getGroup(groupId);
-    if (!(await dbm.deleteGroup(groupId))) throw new HttpError(404, 'Group not found or cannot delete');
+    const res = await dbm.archiveGroup(groupId);
+    if (res === 'missing') throw new HttpError(404, 'Group not found');
+    if (res === 'has_agents') throw new HttpError(409, 'Move the agents of this group to another group first');
+    if (res === 'error') throw new HttpError(500, 'Could not archive the group');
     await refreshLiveScopes();
     await refreshAgentPresence(before);
-    setRedactedAuditDetail(req, { deleted: before ? { id: groupId, name: before.name } : { id: groupId } });
+    setRedactedAuditDetail(req, { archived: before ? { id: groupId, name: before.name } : { id: groupId } });
     return { ok: true };
+  }
+
+  /**
+   * Move one agent extension to a group (group_id null = no group), effective now. Also how
+   * the admin settles an agent carried over in several groups: every other membership ends.
+   */
+  @Put('/api/settings/agent-membership/:extension')
+  @Auth('admin')
+  async apiMoveAgent(@Req() req: Request) {
+    const ext = String(req.params.extension ?? '').trim();
+    if (!ext) throw new HttpError(400, 'Extension required');
+    const body = parseBody(MembershipBody, req.body);
+    if (body.group_id !== null && !(await dbm.getGroup(body.group_id))) throw new HttpError(404, 'Group not found');
+    const before = await groupsOf([ext]);
+    if (!(await dbm.moveAgent(ext, body.group_id, principal(req).id))) throw new HttpError(500, 'Could not change the group');
+    await refreshLiveScopes();
+    await refreshAgentPresence({ agent_extensions: [ext] });
+    setRedactedAuditDetail(req, { extension: ext, from_groups: before, to_group: body.group_id });
+    return { ok: true, extension: ext, group_id: body.group_id };
+  }
+
+  /** An agent extension's group history, newest first. */
+  @Get('/api/settings/agent-membership/:extension/history')
+  @Auth('admin')
+  async apiAgentHistory(@Req() req: Request) {
+    const ext = String(req.params.extension ?? '').trim();
+    const rows = await dbm.agentGroupHistory(ext);
+    return {
+      extension: ext,
+      history: rows.map((r) => ({
+        group_id: Number(r.group_id),
+        group_name: String(r.group_name),
+        from: sqlTs(r.effective_from),
+        to: sqlTs(r.effective_to),
+      })),
+    };
   }
 }

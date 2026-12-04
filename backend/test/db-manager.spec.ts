@@ -24,6 +24,7 @@ import { setLogLevel } from '../src/core/logger';
 import * as pbx from '../src/db/manager/pbx';
 import * as users from '../src/db/manager/users';
 import * as groups from '../src/db/manager/groups';
+import * as scopeHistory from '../src/db/manager/scope-history';
 import * as platform from '../src/db/manager/platform';
 import * as ops from '../src/db/manager/ops';
 
@@ -222,33 +223,6 @@ describe('authenticateUser', () => {
   });
 });
 
-describe('getUserLiveScope', () => {
-  it('unions user_groups and group_agents membership and puts the own extension first', async () => {
-    route([
-      [/SELECT extension FROM users WHERE id/, () => ({ extension: '1001' })],
-      [/FROM user_groups WHERE user_id = \? UNION SELECT group_id FROM group_agents/, (p) => {
-        expect(p).toEqual([5, '1001']);
-        return [{ group_id: 1 }, { group_id: 2 }];
-      }],
-      [/SELECT DISTINCT agent_ext FROM group_agents/, () => [{ agent_ext: '1002' }, { agent_ext: '1001' }, { agent_ext: '1003' }]],
-      [/SELECT DISTINCT q.extension FROM group_queues/, () => [{ extension: '600' }, { extension: 601 }]],
-    ]);
-    expect(await users.getUserLiveScope(5)).toEqual({
-      agent_extensions: ['1001', '1002', '1003'],
-      queue_names: ['600', '601'],
-      group_ids: [1, 2],
-    });
-  });
-
-  it('narrows to the own extension on a DB error', async () => {
-    route([
-      [/SELECT extension FROM users WHERE id/, () => ({ extension: '1001' })],
-      [/UNION/, () => { throw dbError(2013); }],
-    ]);
-    expect(await users.getUserLiveScope(5)).toEqual({ agent_extensions: ['1001'], queue_names: [], group_ids: [] });
-  });
-});
-
 describe('createUser', () => {
   it('refuses a duplicate username without inserting', async () => {
     route([[/WHERE username = \?/, () => ({ id: 1 })]]);
@@ -261,8 +235,13 @@ describe('createUser', () => {
       [/WHERE (username|extension) = \?/, () => null],
       [/^INSERT INTO users/, () => ({ insertId: 42, affectedRows: 1 })],
       [/user_monitor_modes/, () => ({ affectedRows: 1 })],
+      [/FROM user_extension_history/, () => []],
+      [/^INSERT INTO user_extension_history/, () => ({ affectedRows: 1 })],
     ]);
     expect(await users.createUser(' bob ', 'pw', { role: 'nonsense', extension: ' 1005 ' })).toBe(42);
+    // Who held the extension from when: the new user, from now.
+    const held = ex.mock.calls.find((c) => /^INSERT INTO user_extension_history/.test(c[0]));
+    expect(held[1].slice(0, 2)).toEqual([42, '1005']);
     const ins = ex.mock.calls.find((c) => /^INSERT INTO users/.test(c[0]));
     expect(ins[1][0]).toBe('bob');
     expect(ins[1][1]).toBe('1005');
@@ -278,36 +257,126 @@ describe('createUser', () => {
 // ---------------------------------------------------------------------------
 
 describe('getGroupsList', () => {
-  it('returns OpDesk membership (user_groups only) for every visible group', async () => {
+  it('returns the current agents, queues, supervisors and carried-over conflicts of every group not archived', async () => {
     route([
-      [/SELECT id, name FROM groups WHERE name NOT LIKE 'user\\_%'/, () => [{ id: 1, name: 'A' }, { id: 2, name: 'B' }]],
-      [/FROM group_agents WHERE group_id IN/, () => [{ group_id: 1, agent_ext: '1001' }]],
-      [/FROM group_queues gq JOIN queues/, () => [{ group_id: 2, extension: '600', queue_name: 'Sales' }]],
-      [/FROM user_groups WHERE group_id IN/, () => [{ group_id: 1, user_id: 9 }]],
+      [/SELECT id, name FROM groups WHERE archived_at IS NULL/, () => [{ id: 1, name: 'A' }, { id: 2, name: 'B' }]],
+      [/FROM agent_group_history h WHERE h.group_id IN/, () => [{ group_id: 1, agent_ext: '1001', open_count: 1 }, { group_id: 1, agent_ext: '1002', open_count: 2 }]],
+      [/FROM queue_group_history h/, () => [{ group_id: 2, queue_extension: '600', queue_name: 'Sales' }]],
+      [/FROM scope_grants/, () => [{ group_id: 1, user_id: 9, can_control: 0 }]],
     ]);
     expect(await groups.getGroupsList()).toEqual([
-      { id: 1, name: 'A', agent_extensions: ['1001'], queues: [], user_ids: [9] },
-      { id: 2, name: 'B', agent_extensions: [], queues: [{ extension: '600', queue_name: 'Sales' }], user_ids: [] },
+      { id: 1, name: 'A', agent_extensions: ['1001', '1002'], queues: [], supervisors: [{ user_id: 9, can_control: false }], conflicts: ['1002'] },
+      { id: 2, name: 'B', agent_extensions: [], queues: [{ extension: '600', queue_name: 'Sales' }], supervisors: [], conflicts: [] },
     ]);
   });
 });
 
-describe('setGroupQueues', () => {
-  it('skips the default queue and creates queue rows inside one transaction', async () => {
-    route([[/./, () => ({ affectedRows: 1 })]]);
-    expect(await groups.setGroupQueues(3, ['600', 'default', ' ', 601])).toBe(true);
+// ---------------------------------------------------------------------------
+// dated scope
+// ---------------------------------------------------------------------------
+
+describe('moveAgent', () => {
+  it('closes the open membership and opens the new one at the same moment, in one transaction', async () => {
+    route([
+      [/SELECT id, group_id FROM agent_group_history WHERE agent_ext = \? AND effective_to IS NULL FOR UPDATE/, () => [{ id: 3, group_id: 1 }]],
+      [/./, () => ({ affectedRows: 1 })],
+    ]);
+    expect(await scopeHistory.moveAgent('1001', 2, 7)).toBe(true);
     expect(withTx).toHaveBeenCalledTimes(1);
-    const linked = ex.mock.calls.filter((c) => /^INSERT INTO group_queues/.test(c[0])).map((c) => c[1][1]);
-    expect(linked).toEqual(['600', '601']);
+    const close = ex.mock.calls.find((c) => /^UPDATE agent_group_history SET effective_to/.test(c[0]));
+    const open = ex.mock.calls.find((c) => /^INSERT INTO agent_group_history/.test(c[0]));
+    expect(open[1].slice(0, 2)).toEqual(['1001', 2]);
+    expect(open[1][3]).toBe(7);
+    expect(close[1][0]).toBe(open[1][2]); // effective_to of the old row == effective_from of the new
   });
 
-  it('rolls back (returns false) when a row fails', async () => {
+  it('to no group: only closes', async () => {
+    route([[/FOR UPDATE/, () => [{ id: 3, group_id: 1 }]], [/./, () => ({ affectedRows: 1 })]]);
+    await scopeHistory.moveAgent('1001', null);
+    expect(executed().some((x) => x.startsWith('INSERT INTO agent_group_history'))).toBe(false);
+    expect(executed().some((x) => x.startsWith('UPDATE agent_group_history'))).toBe(true);
+  });
+
+  it('already there: nothing changes (no new period)', async () => {
+    route([[/FOR UPDATE/, () => [{ id: 3, group_id: 2 }]], [/./, () => ({ affectedRows: 1 })]]);
+    await scopeHistory.moveAgent('1001', 2);
+    expect(ex).not.toHaveBeenCalled();
+  });
+
+  it('an agent carried over in two groups ends up in exactly one', async () => {
+    route([[/FOR UPDATE/, () => [{ id: 3, group_id: 1 }, { id: 4, group_id: 2 }]], [/./, () => ({ affectedRows: 1 })]]);
+    await scopeHistory.moveAgent('1001', 2);
+    expect(executed().filter((x) => x.startsWith('UPDATE agent_group_history')).length).toBe(1);
+    expect(executed().filter((x) => x.startsWith('INSERT INTO agent_group_history')).length).toBe(1);
+  });
+});
+
+describe('setGroupQueues', () => {
+  it('closes the links taken out, opens the new ones (default skipped), keeps the rest', async () => {
     route([
-      [/^DELETE FROM group_queues/, () => ({ affectedRows: 0 })],
-      [/^INSERT INTO queues/, () => ({ affectedRows: 1 })],
-      [/^INSERT INTO group_queues/, () => { throw dbError(1452); }],
+      [/SELECT queue_extension FROM queue_group_history/, () => [{ queue_extension: '600' }, { queue_extension: '602' }]],
+      [/./, () => ({ affectedRows: 1 })],
     ]);
-    expect(await groups.setGroupQueues(3, ['600'])).toBe(false);
+    expect(await scopeHistory.setGroupQueues(3, ['600', 'default', ' ', 601])).toBe(true);
+    expect(withTx).toHaveBeenCalledTimes(1);
+    const opened = ex.mock.calls.filter((c) => /^INSERT INTO queue_group_history/.test(c[0])).map((c) => c[1][0]);
+    const closed = ex.mock.calls.filter((c) => /^UPDATE queue_group_history/.test(c[0])).map((c) => c[1][2]);
+    expect(opened).toEqual(['601']);
+    expect(closed).toEqual(['602']);
+  });
+
+  it('returns false when a write fails', async () => {
+    route([[/SELECT queue_extension/, () => []], [/^INSERT INTO queues/, () => ({ affectedRows: 1 })], [/^INSERT INTO queue_group_history/, () => { throw dbError(1452); }]]);
+    expect(await scopeHistory.setGroupQueues(3, ['600'])).toBe(false);
+  });
+});
+
+describe('setGrants', () => {
+  it('diffs: removed grants end, new ones start, a can_control change is made in place', async () => {
+    route([
+      [/SELECT id, type, resource_key, can_control FROM scope_grants WHERE user_id = \?/, () => [
+        { id: 1, type: 'group', resource_key: '2', can_control: 1 },
+        { id: 2, type: 'queue', resource_key: '600', can_control: 1 },
+      ]],
+      [/./, () => ({ affectedRows: 1 })],
+    ]);
+    const ok = await scopeHistory.setGrants({ userId: 9 }, [
+      { type: 'group', key: '2', can_control: false },
+      { type: 'extension', key: '1001', can_control: true },
+    ]);
+    expect(ok).toBe(true);
+    expect(ex.mock.calls.find((c) => /SET can_control/.test(c[0]))[1]).toEqual([0, 1]);
+    expect(ex.mock.calls.find((c) => /SET effective_to = \? WHERE id = \?/.test(c[0]))[1][1]).toBe(2);
+    const ins = ex.mock.calls.find((c) => /^INSERT INTO scope_grants \(user_id/.test(c[0]));
+    expect(ins[1].slice(0, 4)).toEqual([9, 'extension', '1001', 1]);
+  });
+
+  it('parseGrants drops unknown types and blanks, defaults can_control on', () => {
+    expect(scopeHistory.parseGrants([{ type: 'group', key: 2 }, { type: 'x', key: '1' }, { type: 'queue', key: ' ' }, null, { type: 'extension', key: '9', can_control: false }])).toEqual([
+      { type: 'group', key: '2', can_control: true },
+      { type: 'extension', key: '9', can_control: false },
+    ]);
+  });
+});
+
+describe('archiveGroup', () => {
+  it('is refused while the group still has agents', async () => {
+    route([[/FROM groups WHERE id = \? AND archived_at IS NULL FOR UPDATE/, () => ({ id: 5, name: 'Sales' })], [/COUNT\(\*\) AS n FROM agent_group_history/, () => ({ n: 2 })]]);
+    expect(await scopeHistory.archiveGroup(5)).toBe('has_agents');
+    expect(ex).not.toHaveBeenCalled();
+  });
+
+  it('ends its queue links and supervisor grants, keeps its history, frees its name', async () => {
+    route([
+      [/FROM groups WHERE id = \? AND archived_at IS NULL FOR UPDATE/, () => ({ id: 5, name: 'Sales' })],
+      [/COUNT\(\*\) AS n/, () => ({ n: 0 })],
+      [/./, () => ({ affectedRows: 1 })],
+    ]);
+    expect(await scopeHistory.archiveGroup(5)).toBe('ok');
+    expect(executed().some((x) => x.startsWith('UPDATE queue_group_history SET effective_to'))).toBe(true);
+    expect(executed().some((x) => x.startsWith("UPDATE scope_grants SET effective_to = ? WHERE type = 'group'"))).toBe(true);
+    expect(ex.mock.calls.find((c) => /^UPDATE groups SET archived_at/.test(c[0]))[1][1]).toBe('Sales (archived #5)');
+    expect(executed().some((x) => /DELETE/.test(x))).toBe(false);
   });
 });
 
@@ -589,7 +658,8 @@ describe('syncAgentsFromExtensions', () => {
     await ops.syncAgentsFromExtensions([], {}, { prune: true });
     expect(ex).not.toHaveBeenCalled();
     await ops.syncAgentsFromExtensions([], {}, { prune: true, pruneAllWhenEmpty: true });
-    expect(executed()).toEqual(['DELETE FROM agents']);
+    // The extensions go, and their current group membership ends with them (history stays).
+    expect(executed()).toEqual(['UPDATE agent_group_history SET effective_to = NOW() WHERE effective_to IS NULL', 'DELETE FROM agents']);
   });
 });
 
@@ -752,6 +822,6 @@ describe('supervision', () => {
   it('recordSupervision coerces an unknown mode to listen', async () => {
     route([[/^INSERT INTO call_supervision/, () => ({ affectedRows: 1 })]]);
     expect(await ops.recordSupervision('S1', { mode: 'spy', targetLinkedid: 'T1' })).toBe(true);
-    expect(ex.mock.calls[0][1]).toEqual(['S1', null, 'T1', null, null, 'listen']);
+    expect(ex.mock.calls[0][1]).toEqual(['S1', null, 'T1', null, null, 'listen', null]);
   });
 });

@@ -28,7 +28,8 @@ import * as bcrypt from 'bcryptjs';
 import * as mysql from 'mysql2/promise';
 import { BACKEND_DIR, env, envFlag } from '../core/config';
 import { getLogger } from '../core/logger';
-import { appDbName, dbErrno, execute, query, queryOne } from './pool';
+import { appDbName, dbErrno, execute, query, queryOne, withTransaction } from './pool';
+import type { Executor } from './pool';
 import { getSetting, setSetting } from './manager/platform';
 import { DEFAULT_BREAK_WINDOW_SECS, DEFAULT_PAUSE_REASONS, SYSTEM_PAUSE_REASONS } from './manager/ops';
 import { BCRYPT_ROUNDS } from './manager/users';
@@ -330,7 +331,130 @@ export const COLUMN_GUARDS: ColumnGuard[] = [
       'ADD UNIQUE KEY uniq_contact_external (source_system, external_id), ADD INDEX idx_contact_name (name(150), id)',
     "the pushing system's own contact id, and keyset paging by name",
   ),
+  addColumn('groups', 'archived_at', 'ALTER TABLE groups ADD COLUMN archived_at DATETIME NULL DEFAULT NULL', 'a deleted group is archived; its history stays'),
+  addColumn(
+    'call_supervision',
+    'supervisor_user_id',
+    'ALTER TABLE call_supervision ADD COLUMN supervisor_user_id INT NULL',
+    'the OpDesk user who listened, whispered or barged',
+  ),
 ];
+
+// ---------------------------------------------------------------------------
+// Step 3b: group links -> dated scope (one time)
+// ---------------------------------------------------------------------------
+
+/** "From the beginning": the start of every row carried over from before history was kept. */
+export const EPOCH = '1970-01-01 00:00:00';
+
+/** The undated tables the dated scope replaced. */
+export const LEGACY_SCOPE_TABLES = ['user_groups', 'group_agents', 'group_queues'];
+
+async function tableExists(name: string, conn?: Executor): Promise<boolean> {
+  const row = await queryOne(
+    'SELECT 1 AS found FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+    [name],
+    conn,
+  );
+  return row !== null;
+}
+
+/**
+ * Copy the undated group links (user_groups, group_agents, group_queues) into the dated
+ * tables, once, then drop them. Every copied row starts at EPOCH, so nobody loses what they
+ * saw before the upgrade.
+ *
+ *   group_agents + agent accounts in user_groups -> agent_group_history (by extension)
+ *   group_queues                                 -> queue_group_history
+ *   supervisors in user_groups                   -> scope_grants (type group)
+ *   hidden user_<id> groups (old direct links)   -> scope_grants (type extension / queue), group archived
+ *   users.extension                              -> user_extension_history
+ *
+ * The copy is one transaction: on any error nothing is written, the old tables stay, and the
+ * next start tries again. It only runs while the dated tables are empty, so a restart between
+ * the commit and the drop just drops. An agent in several groups keeps all of them (the Teams
+ * page asks the admin to pick one).
+ */
+export async function migrateScopeHistory(): Promise<'none' | 'copied' | 'dropped'> {
+  const legacy: string[] = [];
+  for (const t of LEGACY_SCOPE_TABLES) if (await tableExists(t)) legacy.push(t);
+  if (!legacy.length) return 'none';
+  const has = (t: string) => legacy.includes(t);
+  const counted = await queryOne(
+    'SELECT (SELECT COUNT(*) FROM agent_group_history) + (SELECT COUNT(*) FROM queue_group_history) + ' +
+      '(SELECT COUNT(*) FROM scope_grants) + (SELECT COUNT(*) FROM user_extension_history) AS n',
+  );
+  let result: 'copied' | 'dropped' = 'dropped';
+  if (Number(counted?.n ?? 0) === 0) {
+    await withTransaction(async (conn) => {
+      const hidden = "g.name LIKE 'user\\_%'";
+      await execute(
+        "INSERT INTO user_extension_history (user_id, extension, effective_from) SELECT id, extension, ? FROM users WHERE extension IS NOT NULL AND extension <> ''",
+        [EPOCH],
+        conn,
+      );
+      const agentSources: string[] = [];
+      if (has('group_agents')) {
+        agentSources.push(`SELECT ga.agent_ext AS ext, ga.group_id FROM group_agents ga JOIN groups g ON g.id = ga.group_id WHERE NOT ${hidden}`);
+      }
+      if (has('user_groups')) {
+        agentSources.push(
+          "SELECT u.extension AS ext, ug.group_id FROM user_groups ug JOIN users u ON u.id = ug.user_id JOIN groups g ON g.id = ug.group_id " +
+            `WHERE u.role = 'agent' AND u.extension IS NOT NULL AND u.extension <> '' AND NOT ${hidden}`,
+        );
+      }
+      if (agentSources.length) {
+        await execute(
+          `INSERT INTO agent_group_history (agent_ext, group_id, effective_from) SELECT ext, group_id, ? FROM (${agentSources.join(' UNION ')}) m`,
+          [EPOCH],
+          conn,
+        );
+      }
+      if (has('group_queues')) {
+        await execute(
+          'INSERT INTO queue_group_history (queue_extension, group_id, effective_from) ' +
+            `SELECT gq.queue_extension, gq.group_id, ? FROM group_queues gq JOIN groups g ON g.id = gq.group_id WHERE NOT ${hidden}`,
+          [EPOCH],
+          conn,
+        );
+      }
+      if (has('user_groups')) {
+        await execute(
+          "INSERT INTO scope_grants (user_id, type, resource_key, can_control, effective_from) " +
+            "SELECT ug.user_id, 'group', CAST(ug.group_id AS CHAR), 1, ? FROM user_groups ug JOIN users u ON u.id = ug.user_id " +
+            `JOIN groups g ON g.id = ug.group_id WHERE u.role = 'supervisor' AND NOT ${hidden}`,
+          [EPOCH],
+          conn,
+        );
+        // The old per-user groups: what they held was assigned to that one user directly.
+        if (has('group_agents')) {
+          await execute(
+            "INSERT INTO scope_grants (user_id, type, resource_key, can_control, effective_from) " +
+              "SELECT DISTINCT ug.user_id, 'extension', ga.agent_ext, 1, ? FROM user_groups ug JOIN groups g ON g.id = ug.group_id " +
+              `JOIN group_agents ga ON ga.group_id = g.id JOIN users u ON u.id = ug.user_id WHERE ${hidden} AND u.role = 'supervisor'`,
+            [EPOCH],
+            conn,
+          );
+        }
+        if (has('group_queues')) {
+          await execute(
+            "INSERT INTO scope_grants (user_id, type, resource_key, can_control, effective_from) " +
+              "SELECT DISTINCT ug.user_id, 'queue', gq.queue_extension, 1, ? FROM user_groups ug JOIN groups g ON g.id = ug.group_id " +
+              `JOIN group_queues gq ON gq.group_id = g.id JOIN users u ON u.id = ug.user_id WHERE ${hidden} AND u.role = 'supervisor'`,
+            [EPOCH],
+            conn,
+          );
+        }
+      }
+      await execute(`UPDATE groups g SET archived_at = NOW() WHERE ${hidden} AND archived_at IS NULL`, [], conn);
+    });
+    result = 'copied';
+    log.info('✅ Group links copied into the dated scope tables');
+  }
+  for (const t of legacy) await execute(`DROP TABLE IF EXISTS ${t}`);
+  log.info('✅ Dropped the undated group tables (%s)', legacy.join(', '));
+  return result;
+}
 
 /** Apply every COLUMN_GUARDS change the live table still needs. Returns the ALTERs run. */
 export async function applyColumnGuards(guards: ColumnGuard[] = COLUMN_GUARDS): Promise<string[]> {
@@ -417,6 +541,8 @@ export const FIXED_DEFAULT_SETTINGS: Record<string, string> = {
   // defaults when the row is missing; seeding just makes them visible in Settings.
   WRAPUP_MAX_SECS: '120',
   SHIFT_RESET_TIME: '00:00',
+  // Audit rows (changes, recording plays, exports, live actions, refusals) are kept this long.
+  AUDIT_RETENTION_DAYS: '365',
 };
 
 async function seedFixedRows(): Promise<void> {
@@ -610,6 +736,7 @@ export async function migrate(): Promise<void> {
   await step('database', ensureDatabase);
   await step('tables', () => ensureTables());
   await step('columns', () => applyColumnGuards());
+  await step('dated scope', migrateScopeHistory);
   await step('admin account', seedAdmin);
   await step('fixed defaults', seedFixedRows);
   await step('Not-Ready codes', seedPauseReasons);

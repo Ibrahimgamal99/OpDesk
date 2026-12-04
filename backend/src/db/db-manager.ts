@@ -12,6 +12,7 @@
 export * from './manager/pbx';
 export * from './manager/users';
 export * from './manager/groups';
+export * from './manager/scope-history';
 export * from './manager/platform';
 export * from './manager/ops';
 export * from './manager/call-log';

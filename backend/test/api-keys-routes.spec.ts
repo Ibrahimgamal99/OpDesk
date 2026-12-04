@@ -2,7 +2,12 @@
 
 jest.mock(
   '../src/db/db-manager',
-  () => ({ listApiKeys: jest.fn(), createApiKey: jest.fn(), getApiKey: jest.fn(), updateApiKey: jest.fn(), deleteApiKey: jest.fn() }));
+  () => ({
+    listApiKeys: jest.fn(), createApiKey: jest.fn(), getApiKey: jest.fn(), updateApiKey: jest.fn(), deleteApiKey: jest.fn(),
+    listGrants: jest.fn(async () => []), setGrants: jest.fn(async () => true), endAllGrants: jest.fn(),
+    parseGrants: jest.requireActual('../src/db/manager/scope-history').parseGrants,
+  }));
+jest.mock('../src/db/migrate', () => ({ EPOCH: '1970-01-01 00:00:00' }));
 jest.mock('../src/core/security', () => ({
   ALL_PERMISSIONS: ['calls:read', 'calls:write', 'cdr:read', 'analytics:read', 'extension-config:read'],
   principalOf: (req: { principal?: unknown }) => req.principal ?? null,
@@ -36,7 +41,7 @@ test('permissions lists every scope, extension-config:read included', async () =
 
 test('list is wrapped in api_keys', async () => {
   mocked(dbm.listApiKeys).mockResolvedValue([{ id: 1 }]);
-  expect(await ctl.apiListApiKeys()).toEqual({ api_keys: [{ id: 1 }] });
+  expect(await ctl.apiListApiKeys()).toEqual({ api_keys: [{ id: 1, grants: [] }] });
 });
 
 describe('create', () => {
@@ -71,7 +76,7 @@ describe('update', () => {
   test('partial update: absent fields are null', async () => {
     mocked(dbm.getApiKey).mockResolvedValue({ id: 9 });
     mocked(dbm.updateApiKey).mockResolvedValue({ id: 9, enabled: false });
-    expect(await ctl.apiUpdateApiKey(req({ params: { key_id: '9' }, body: { enabled: false } }))).toEqual({ id: 9, enabled: false });
+    expect(await ctl.apiUpdateApiKey(req({ params: { key_id: '9' }, body: { enabled: false } }))).toEqual({ id: 9, enabled: false, grants: [] });
     expect(dbm.updateApiKey).toHaveBeenCalledWith(9, { name: null, scopes: null, enabled: false, expiresAt: null });
   });
 

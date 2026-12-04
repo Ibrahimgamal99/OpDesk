@@ -194,7 +194,8 @@
     "pauseReason": "Motivo",
     "pickReason": "Elija un motivo",
     "pauseTitle": "Poner a {{member}} en No disponible",
-    "pauseHint": "No disponible siempre se registra con un motivo, para que la adherencia distinga el trabajo de los descansos."
+    "pauseHint": "No disponible siempre se registra con un motivo, para que la adherencia distinga el trabajo de los descansos.",
+    "longestWait": "Espera más larga"
   },
   "agentBoard": {
     "tab": "Agentes",
@@ -470,7 +471,9 @@
       "41": "Fallo temporal",
       "42": "Congestión de conmutación",
       "127": "Interfuncionamiento, sin especificar"
-    }
+    },
+    "masked": "Atendida por otro equipo",
+    "maskedHint": "Esta cola es compartida: otro equipo atendió la llamada."
   },
   "recordings": {
     "loading": "Cargando grabaciones…",
@@ -622,7 +625,28 @@
     "useSipPasswordLabel": "Iniciar sesión en OpDesk con la contraseña SIP",
     "useSipPasswordHint": "Desactivado por defecto: la contraseña de inicio de sesión y la contraseña SIP son independientes. Activado, la contraseña de inicio de sesión pasa a ser la contraseña SIP al guardar (la nueva de arriba o, si no, la actual). Los cambios posteriores de la contraseña SIP no la vuelven a cambiar.",
     "sipPasswordUnreadable": "No se pudo leer la contraseña SIP de la extensión. Escribe una contraseña de inicio de sesión o define una nueva contraseña SIP.",
-    "sipPasswordTooShort": "La contraseña SIP tiene menos de 8 caracteres, demasiado corta para iniciar sesión. Define una nueva contraseña SIP o escribe una contraseña de inicio de sesión."
+    "sipPasswordTooShort": "La contraseña SIP tiene menos de 8 caracteres, demasiado corta para iniciar sesión. Define una nueva contraseña SIP o escribe una contraseña de inicio de sesión.",
+    "grant": {
+      "queue": "Cola",
+      "extension": "Extensión",
+      "queues": "Colas",
+      "queuesHint": "La cola entera, conteste quien conteste.",
+      "selectQueues": "Selecciona colas",
+      "extensions": "Extensiones sueltas",
+      "extensionsHint": "Un agente, sin todo su grupo.",
+      "selectExtensions": "Selecciona extensiones",
+      "control": "Puede controlar",
+      "controlHint": "Sin marcar = solo ver: lo ve y puede escuchar (según los modos de arriba), pero no puede pausar, desconectar, colgar ni transferir."
+    },
+    "accessAll": "Todo",
+    "noAccess": "Nada asignado",
+    "manyAssignments": "{{count}} asignaciones",
+    "team": "Equipo",
+    "teamLabel": "Grupo",
+    "teamHint": "Un grupo por agente. Un cambio rige desde ahora: las llamadas anteriores siguen con el grupo anterior.",
+    "teamNeedsExtension": "Vincula antes una extensión: un agente pertenece a un grupo por su extensión.",
+    "teamConflict": "Sigue en {{list}}: elige uno para resolverlo.",
+    "grantsIntro": "De qué es responsable este supervisor. Un grupo cubre sus agentes y colas (y sus llamadas mientras estuvieron en él); una cola o extensión asignada aquí la cubre desde hoy."
   },
   "groups": {
     "title": "Todos los grupos",
@@ -667,7 +691,30 @@
     "queuesCount_other": "{{count}} colas",
     "supervisorsCount_one": "{{count}} supervisor",
     "supervisorsCount_other": "{{count}} supervisores",
-    "deleteTitle": "¿Eliminar grupo?"
+    "deleteTitle": "¿Eliminar grupo?",
+    "history": {
+      "now": "ahora",
+      "start": "el inicio",
+      "title": "Historial de grupos de {{ext}}",
+      "none": "Nunca en un grupo",
+      "from": "Desde",
+      "to": "Hasta",
+      "open": "Historial de grupos"
+    },
+    "archiveTitle": "¿Archivar el grupo?",
+    "archiveConfirm": "\"{{name}}\" desaparece de las listas y sus colas y supervisores se desvinculan ahora. Su historial de llamadas se conserva.",
+    "archive": "Archivar",
+    "groupArchived": "Grupo archivado",
+    "archiveHasAgents": "Mueve antes sus agentes a otro grupo",
+    "agentMoved": "Extensión {{ext}} actualizada",
+    "viewOnly": "solo ver",
+    "inGroup": "en {{name}}",
+    "conflictsIntro": "Estos agentes siguen en más de un grupo (de antes de un grupo por agente). Elige el grupo de cada uno:",
+    "keepIn": "Dejar en {{name}}",
+    "noGroup": "Sin grupo",
+    "noGroupCount": "Sin grupo ({{count}})",
+    "supervisorsFromUsers": "Los supervisores se asignan desde su usuario (Usuarios → Editar).",
+    "movingIn": "Al guardar, {{list}} sale de su grupo actual desde ahora. Sus llamadas anteriores siguen con ese grupo."
   },
   "supervisor": {
     "listen": {
@@ -989,7 +1036,14 @@
       },
       "selectedCount": "{{count}} seleccionados",
       "updateFailed": "Error al actualizar la clave API",
-      "yourKey": "Tu clave"
+      "yourKey": "Tu clave",
+      "limit": "Limitar a",
+      "limitHint": "Deja los tres vacíos para todos los datos. Si no, la clave lee solo estos grupos, colas y extensiones, con todo su historial.",
+      "limitGroups": "Grupos",
+      "limitQueues": "Colas",
+      "limitExtensions": "Extensiones",
+      "limited": "{{count}} limitados",
+      "allData": "Todos los datos"
     },
     "home": {
       "allSettings": "Toda la configuración",
@@ -2323,8 +2377,16 @@
       "delete": "Eliminar",
       "apply": "Aplicar",
       "login": "Inicio de sesión",
-      "logout": "Cierre de sesión"
-    }
+      "logout": "Cierre de sesión",
+      "live": "Acción en vivo",
+      "denied": "Rechazado",
+      "play": "Reproducido",
+      "download": "Descargado",
+      "export": "Exportado"
+    },
+    "retention": "Conservar entradas",
+    "retentionDays": "Conservar {{count}} días",
+    "retentionFailed": "No se pudo guardar cuánto tiempo se conservan."
   },
   "profileStatus": {
     "availability": "Disponibilidad",
@@ -2350,7 +2412,8 @@
     "queuesDnd": "Fuera mientras No molestar está activo · se restaura después",
     "timeline": "Abrir línea de tiempo",
     "calls": "Llamadas de hoy",
-    "call": "Llamar a {{ext}}"
+    "call": "Llamar a {{ext}}",
+    "viewOnly": "Solo ver: puedes observar esta extensión, no cambiarla."
   },
   "extCard": {
     "registered": "Registrado",

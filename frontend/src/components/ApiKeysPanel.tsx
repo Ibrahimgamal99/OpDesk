@@ -5,7 +5,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../auth';
-import { Modal, Alert, Badge, Card, EmptyState, FormField, FormRow, Loading, Table, useConfirm, Checkbox } from './ui';
+import { Modal, Alert, Badge, Card, Dropdown, EmptyState, FormField, FormRow, Loading, Table, useConfirm, Checkbox } from './ui';
 import type { SectionCard } from './SettingsPanel';
 import type { ApiKey } from '../types';
 import { raiseFor, toApiError } from '../lib/api';
@@ -16,9 +16,24 @@ interface FormState {
   name: string;
   scopes: string[];
   expires_at: string; // YYYY-MM-DD or ''
+  /** Data limit (ids / extensions); all empty = the key reads all data. */
+  groups: string[];
+  queues: string[];
+  extensions: string[];
 }
 
-const blank: FormState = { name: '', scopes: [], expires_at: '' };
+const blank: FormState = { name: '', scopes: [], expires_at: '', groups: [], queues: [], extensions: [] };
+
+type Option = { value: string; label: string };
+
+/** The form's data limit as the API takes it. */
+function formGrants(f: FormState) {
+  return [
+    ...f.groups.map(key => ({ type: 'group', key })),
+    ...f.queues.map(key => ({ type: 'queue', key })),
+    ...f.extensions.map(key => ({ type: 'extension', key })),
+  ];
+}
 
 // Scopes grouped for display. Only scopes the backend actually reports
 // (GET /api/api-keys/permissions) are rendered; anything returned that has no group
@@ -202,6 +217,7 @@ export function ApiKeysPanel({ card, onCountChange }: ApiKeysPanelProps) {
   const [saving, setSaving] = useState(false);
   const [createdKey, setCreatedKey] = useState<ApiKeyCreated | null>(null);
   const [copied, setCopied] = useState(false);
+  const [limitOptions, setLimitOptions] = useState<{ groups: Option[]; queues: Option[]; extensions: Option[] }>({ groups: [], queues: [], extensions: [] });
 
   const onCountRef = useRef(onCountChange);
   useEffect(() => { onCountRef.current = onCountChange; });
@@ -219,6 +235,15 @@ export function ApiKeysPanel({ card, onCountChange }: ApiKeysPanelProps) {
       setKeys(list);
       onCountRef.current?.(list.filter(isEnabled).length);
       if (permsRes.ok) setAvailable((await permsRes.json()).permissions || []);
+      // What a key can be limited to (best effort: without them the limit picker is empty).
+      const [g, q, a] = await Promise.all([
+        fetchWithAuth('/api/settings/groups'), fetchWithAuth('/api/settings/queues'), fetchWithAuth('/api/settings/agents'),
+      ]);
+      setLimitOptions({
+        groups: g.ok ? ((await g.json()).groups || []).map((x: { id: number; name: string }) => ({ value: String(x.id), label: x.name })) : [],
+        queues: q.ok ? ((await q.json()).queues || []).map((x: { extension: string; queue_name: string }) => ({ value: x.extension, label: `${x.extension} ${x.queue_name || ''}`.trim() })) : [],
+        extensions: a.ok ? ((await a.json()).agents || []).map((x: { extension: string; name: string }) => ({ value: x.extension, label: `${x.extension} ${x.name !== x.extension ? x.name : ''}`.trim() })) : [],
+      });
     } catch { setLoadError(true); }
     finally { setLoading(false); }
   }, []);
@@ -228,7 +253,8 @@ export function ApiKeysPanel({ card, onCountChange }: ApiKeysPanelProps) {
   function openEdit(k: ApiKey) {
     setMessage(null);
     setEditing(k);
-    setForm({ name: k.name, scopes: k.scopes || [], expires_at: isoToDateInput(k.expires_at) });
+    const of = (type: string) => (k.grants || []).filter(g => g.type === type).map(g => g.key);
+    setForm({ name: k.name, scopes: k.scopes || [], expires_at: isoToDateInput(k.expires_at), groups: of('group'), queues: of('queue'), extensions: of('extension') });
     setModalOpen(true);
   }
   function closeModal() { setModalOpen(false); setEditing(null); setForm(blank); }
@@ -242,7 +268,7 @@ export function ApiKeysPanel({ card, onCountChange }: ApiKeysPanelProps) {
       if (editing) {
         // Send the plain YYYY-MM-DD (or '' to clear) — the backend normalizes it — and
         // only when it changed, so saving a rename keeps an expiry's time of day.
-        const body: Record<string, unknown> = { name: form.name.trim(), scopes: form.scopes };
+        const body: Record<string, unknown> = { name: form.name.trim(), scopes: form.scopes, grants: formGrants(form) };
         if (form.expires_at !== isoToDateInput(editing.expires_at)) body.expires_at = form.expires_at;
         const res = await fetchWithAuth(`/api/api-keys/${editing.id}`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -252,7 +278,7 @@ export function ApiKeysPanel({ card, onCountChange }: ApiKeysPanelProps) {
         setMessage({ type: 'success', text: t('settings.apiKeys.saved', 'API key saved') });
         load();
       } else {
-        const body: Record<string, unknown> = { name: form.name.trim(), scopes: form.scopes };
+        const body: Record<string, unknown> = { name: form.name.trim(), scopes: form.scopes, grants: formGrants(form) };
         if (form.expires_at) body.expires_at = form.expires_at;
         const res = await fetchWithAuth('/api/api-keys', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -357,6 +383,12 @@ export function ApiKeysPanel({ card, onCountChange }: ApiKeysPanelProps) {
             { key: 'name', header: t('settings.apiKeys.name', 'Name'), primary: true, cell: k => <span className="u-semibold">{k.name}</span> },
             { key: 'key', header: t('settings.apiKeys.key', 'Key'), cell: k => <span className="u-mono u-text-sm u-fg-muted">{k.key_prefix}…</span> },
             { key: 'scopes', header: t('settings.apiKeys.scopes', 'Scopes'), cell: k => <ScopeBadges scopes={k.scopes} /> },
+            {
+              key: 'limit', header: t('settings.apiKeys.limit', 'Limit to'),
+              cell: k => (k.grants?.length
+                ? <Badge tone="warning">{t('settings.apiKeys.limited', '{{count}} limited', { count: k.grants.length })}</Badge>
+                : <span className="u-fg-muted">{t('settings.apiKeys.allData', 'All data')}</span>),
+            },
             { key: 'used', header: t('settings.apiKeys.lastUsed', 'Last used'), hideOnMobile: true, cell: k => <span className="u-text-sm u-fg-muted">{fmtDate(k.last_used_at)}</span> },
             {
               key: 'expires', header: t('settings.apiKeys.expires', 'Expires'), hideOnMobile: true,
@@ -420,6 +452,22 @@ export function ApiKeysPanel({ card, onCountChange }: ApiKeysPanelProps) {
               {t('settings.apiKeys.scopesNever', 'Settings, user management and the logs are never reachable with a key.')}
             </p>
             <ScopesChecklist available={available} value={form.scopes} onChange={scopes => setForm(f => ({ ...f, scopes }))} />
+          </FormField>
+          <FormField
+            label={t('settings.apiKeys.limit', 'Limit to')}
+            hint={t('settings.apiKeys.limitHint', 'Leave all three empty for all data. Otherwise the key reads only these groups, queues and extensions, with their whole history.')}
+          >
+            <div className="u-col u-gap-2">
+              <Dropdown multiple size="md" options={limitOptions.groups} value={form.groups}
+                onChange={groups => setForm(f => ({ ...f, groups }))}
+                placeholder={t('settings.apiKeys.limitGroups', 'Groups')} ariaLabel={t('settings.apiKeys.limitGroups', 'Groups')} />
+              <Dropdown multiple size="md" options={limitOptions.queues} value={form.queues}
+                onChange={queues => setForm(f => ({ ...f, queues }))}
+                placeholder={t('settings.apiKeys.limitQueues', 'Queues')} ariaLabel={t('settings.apiKeys.limitQueues', 'Queues')} />
+              <Dropdown multiple size="md" options={limitOptions.extensions} value={form.extensions}
+                onChange={extensions => setForm(f => ({ ...f, extensions }))}
+                placeholder={t('settings.apiKeys.limitExtensions', 'Extensions')} ariaLabel={t('settings.apiKeys.limitExtensions', 'Extensions')} />
+            </div>
           </FormField>
         </form>
       </Modal>

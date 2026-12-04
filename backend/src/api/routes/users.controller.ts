@@ -30,7 +30,8 @@ export const CreateUserBody = v.model({
   role: v.str().default('supervisor'),
   monitor_mode: v.str().nullish(), // legacy single; use monitor_modes
   monitor_modes: v.list().nullish(), // list of 'listen','whisper','barge'
-  group_ids: v.list().nullish(), // access via groups (replaces per-user agents/queues)
+  group_id: v.int().nullish(), // an agent's team (their extension's group)
+  grants: v.list().nullish(), // a supervisor's [{type: group|queue|extension, key, can_control}]
 });
 
 export const UpdateUserBody = v.model({
@@ -42,7 +43,8 @@ export const UpdateUserBody = v.model({
   monitor_mode: v.str().nullish(),
   monitor_modes: v.list().nullish(), // list of 'listen','whisper','barge'
   password: v.str().nullish(),
-  group_ids: v.list().nullish(), // access via groups
+  group_id: v.int().nullish(), // an agent's team; null = no group
+  grants: v.list().nullish(), // a supervisor's assignments; replaces them when sent
 });
 
 /** Admins always get every supervision mode, whatever the form sent. */
@@ -60,26 +62,45 @@ function assertLoginPassword(password: string | null | undefined): void {
 }
 
 /**
- * A users row as the Users panel reads it: the row (with monitor_modes) plus the agents,
- * queues and groups reached through user_groups, and `monitor_mode` -- the first of
- * monitor_modes. The panel has always read that legacy single-mode key; FastAPI never sent
- * it, so the panel fell back to its default.
+ * A users row as the Users panel reads it: the row (with monitor_modes), `monitor_mode` (the
+ * first of monitor_modes, a key the panel has always read), and its scope:
+ *
+ *   supervisor  grants    [{type: group|queue|extension, key, can_control}] (current)
+ *   agent       group_ids the current group of their extension (more than one = carried over
+ *                         from before one group per agent; the admin picks one)
  */
-export async function userOut(user: Row): Promise<Row> {
-  const [agents, queues] = await dbm.getUserAgentsAndQueues(user.id);
-  const groupIds = await dbm.getUserGroupIds(user.id);
-  // An agent joins groups through their extension (group_agents), not their account.
-  if (user.role === 'agent' && user.extension) {
-    for (const g of await dbm.getGroupIdsForAgent(user.extension)) if (!groupIds.includes(g)) groupIds.push(g);
-  }
+export async function userOut(user: Row, ctx?: { grants: Map<number, dbm.Grant[]>; groups: Map<string, number[]> }): Promise<Row> {
+  const grants = ctx ? (ctx.grants.get(user.id) ?? []) : user.role === 'supervisor' ? await dbm.listGrants({ userId: user.id }) : [];
+  const groups = ctx ? ctx.groups : user.role === 'agent' && user.extension ? await dbm.currentAgentGroups() : new Map<string, number[]>();
   const modes: string[] = Array.isArray(user.monitor_modes) ? user.monitor_modes : [];
   return {
     ...user,
     monitor_mode: modes[0] ?? 'listen',
-    agent_extensions: agents,
-    queue_names: queues,
-    group_ids: groupIds,
+    grants: user.role === 'supervisor' ? grants : [],
+    group_ids: user.role === 'agent' && user.extension ? (groups.get(String(user.extension)) ?? []) : [],
   };
+}
+
+/** userOut for a list: two queries for everyone. */
+async function usersOut(users: Row[]): Promise<Row[]> {
+  const ctx = { grants: await dbm.grantsByUser(users.filter((u) => u.role === 'supervisor').map((u) => Number(u.id))), groups: await dbm.currentAgentGroups() };
+  const out: Row[] = [];
+  for (const u of users) out.push(await userOut(u, ctx));
+  return out;
+}
+
+/**
+ * Apply the scope parts of a user save: a supervisor's grants, an agent's team. The role the
+ * save leaves the user with decides which one applies (the other is ignored).
+ */
+async function applyScope(userId: number, role: string, extension: string, body: { grants?: unknown[] | null; group_id?: number | null }, actor: number | null): Promise<void> {
+  if (role === 'supervisor' && body.grants !== null && body.grants !== undefined) {
+    if (!(await dbm.setGrants({ userId }, dbm.parseGrants(body.grants), actor))) throw new HttpError(500, 'Could not save the assignments');
+  }
+  if (role === 'agent' && extension && body.group_id !== undefined) {
+    if (body.group_id !== null && !(await dbm.getGroup(body.group_id))) throw new HttpError(400, 'Group not found');
+    if (!(await dbm.moveAgent(extension, body.group_id, actor))) throw new HttpError(500, 'Could not change the group');
+  }
 }
 
 /** monitor_modes as strings (the Python body took any list and filtered on write). */
@@ -147,32 +168,16 @@ export class UsersController {
   @Auth('supervisor')
   async apiListUsers(@Req() req: Request) {
     const caller = principal(req);
-    let users = await dbm.getAllUsers();
-    if (caller.role !== 'supervisor') {
-      const out: Row[] = [];
-      for (const u of users) out.push(await userOut(u));
-      return { users: out };
-    }
-    const team = (caller.allowed_agent_extensions ?? []).map(String);
-    const teamQueues = (caller.allowed_queue_names ?? []).map(String);
-    const ownGroups = await dbm.getUserGroupIds(caller.id as number);
-    users = users.filter((u) => u.role === 'agent' && team.includes(String(u.extension ?? '')));
-    const out: Row[] = [];
-    for (const u of users) {
-      // An agent may also be in another team's group: that group, its agents and its queues
-      // are not this supervisor's to see.
-      const row = await userOut(u);
-      out.push({
-        ...row,
-        agent_extensions: ((row.agent_extensions as unknown[]) ?? []).filter((e) => team.includes(String(e))),
-        queue_names: ((row.queue_names as unknown[]) ?? []).filter((q) => teamQueues.includes(String(q))),
-        group_ids: ((row.group_ids as number[]) ?? []).filter((g) => ownGroups.includes(g)),
-      });
-    }
-    return { users: out };
+    const users = await dbm.getAllUsers();
+    if (caller.role !== 'supervisor') return { users: await usersOut(users) };
+    // A supervisor sees their current team's agents, read-only, and only the groups of theirs.
+    const team = new Set((caller.live_agent_extensions ?? []).map(String));
+    const mine = new Set((await dbm.listGrants({ userId: caller.id as number })).filter((g) => g.type === 'group').map((g) => Number(g.key)));
+    const out = await usersOut(users.filter((u) => u.role === 'agent' && team.has(String(u.extension ?? ''))));
+    return { users: out.map((u): Row => ({ ...u, group_ids: ((u.group_ids as number[]) ?? []).filter((g) => mine.has(g)) })) };
   }
 
-  /** Get one user with agents, queues, and group_ids. */
+  /** Get one user with their grants (supervisor) or group (agent). */
   @Get('/api/settings/users/:user_id')
   @Auth('admin')
   async apiGetUser(@Req() req: Request) {
@@ -183,7 +188,7 @@ export class UsersController {
   }
 
   /**
-   * Create a user and assign their groups. With an extension, the name becomes its PBX
+   * Create a user with their assignments (supervisor) or group (agent). With an extension, the name becomes its PBX
    * display name; the extension keeps its SIP secret (the password is for OpDesk only). A taken username or
    * extension is a 409 user.record.conflict (FastAPI answered 400 with the same code).
    * Answers 200, not 201, as before. Admin only: a supervisor does not create users.
@@ -201,7 +206,6 @@ export class UsersController {
     if (role === 'admin') monitorModes = [...ALL_MONITOR_MODES];
     assertLoginPassword(body.password);
     const extension = (body.extension ?? '').trim();
-    const groupIds = body.group_ids || [];
     const userId = await dbm.createUser(username, body.password, {
       name: body.name ?? null,
       extension: extension || null,
@@ -210,7 +214,7 @@ export class UsersController {
       monitorModes,
     });
     if (!userId) throw new HttpError(409, CONFLICT);
-    await dbm.setUserGroups(userId, groupIds);
+    await applyScope(userId, role, extension, body, principal(req).id);
     const problems = await applyToPbx({ nameExt: extension, name: body.name });
     await refreshLiveScopes();
     // A new extension gets its card and presence now, not after a restart or a manual Sync.
@@ -223,7 +227,8 @@ export class UsersController {
       extension: extension || null,
       role,
       monitor_modes: monitorModes,
-      group_ids: groupIds,
+      grants: body.grants ?? null,
+      group_id: body.group_id ?? null,
       password: body.password,
     });
     if (problems.length) throw pbxProblem('User created', problems);
@@ -233,8 +238,8 @@ export class UsersController {
   }
 
   /**
-   * Update a user and/or their groups. Every field is optional; group_ids replaces the
-   * groups when sent. A username or extension another user holds is a 409 (FastAPI
+   * Update a user and/or their scope. Every field is optional; `grants` replaces a
+   * supervisor's assignments and `group_id` moves an agent when sent. A username or extension another user holds is a 409 (FastAPI
    * silently kept the old values and answered 200).
    */
   @Put('/api/settings/users/:user_id')
@@ -277,7 +282,7 @@ export class UsersController {
       password: body.password ?? null,
     });
     if (!ok) throw new HttpError(500, { code: 'user.record.update_failed', message: 'Failed to update user' });
-    if (body.group_ids !== null && body.group_ids !== undefined) await dbm.setUserGroups(userId, body.group_ids);
+    await applyScope(userId, String(effectiveRole), String(effectiveExt ?? '').trim(), body, principal(req).id);
     // Extensions this save takes away from the person: the one they had, when it is unlinked or
     // replaced, and the one they keep, when the account is switched off.
     const oldExt = String(user.extension ?? '').trim();
@@ -290,7 +295,7 @@ export class UsersController {
     if (effectiveExt && String(effectiveExt).trim() !== String(user.extension ?? '').trim()) await reloadExtensionsQuietly();
     // Only the fields the request carried; a password is reported as set, never shown.
     const sent: Record<string, unknown> = {};
-    for (const k of ['username', 'name', 'extension', 'role', 'is_active', 'monitor_mode', 'monitor_modes', 'group_ids', 'password'] as const) {
+    for (const k of ['username', 'name', 'extension', 'role', 'is_active', 'monitor_mode', 'monitor_modes', 'grants', 'group_id', 'password'] as const) {
       if (body[k] !== null && body[k] !== undefined) sent[k] = body[k];
     }
     setRedactedAuditDetail(req, {
@@ -344,7 +349,7 @@ export class UsersController {
    * monitored set first (pruning extensions the PBX no longer has).
    *
    * Scoped by role like /api/settings/extensions/webrtc: admin sees all; anyone else sees
-   * their own extension plus allowed_agent_extensions.
+   * their own extension plus the extensions they watch live.
    */
   @Get('/api/settings/agents')
   @Auth('user')
@@ -367,10 +372,9 @@ export class UsersController {
 
     if (currentUser.role === 'admin') return { agents };
 
-    // Non-admins are scoped to their own extension + any explicitly allowed extensions.
-    const allow = new Set<string>();
+    // Non-admins are scoped to their own extension + the extensions they watch live.
+    const allow = new Set<string>((currentUser.live_agent_extensions ?? []).map(String));
     if (currentUser.extension) allow.add(String(currentUser.extension));
-    for (const e of currentUser.allowed_agent_extensions || []) allow.add(String(e));
     return { agents: agents.filter((a) => allow.has(String(a.extension))) };
   }
 }

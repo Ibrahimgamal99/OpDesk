@@ -14,6 +14,7 @@ import { broadcastStateNow } from '../../core/event-bridge';
 import { getLogger } from '../../core/logger';
 import { truthy } from '../../core/py';
 import { runtime } from '../../core/runtime';
+import { canControlExtension } from '../../core/scope';
 import type { Principal } from '../../core/security';
 import * as dbm from '../../db/db-manager';
 import {
@@ -87,23 +88,14 @@ function requireAgentState(): AgentStateManager {
   return runtime.agentState;
 }
 
-/** Queues the user logs into: the extension's group queues, else the account's groups. */
-async function loginQueues(user: Principal, ext: string): Promise<string[]> {
-  let queues = await dbm.getAgentLoginQueues(ext);
-  if (!queues.length && user.id !== null) {
-    const [, accountQueues] = await dbm.getUserAgentsAndQueues(user.id);
-    queues = accountQueues;
-  }
-  return queues.map(String).filter(Boolean);
+/** Queues the user logs into: the current queues of their extension's group. */
+async function loginQueues(_user: Principal, ext: string): Promise<string[]> {
+  return (await dbm.getAgentLoginQueues(ext)).map(String).filter(Boolean);
 }
 
-/** R38/R39 rule: admin any; agent own; supervisor own + their scope. */
+/** R38/R39 rule: admin any; agent own; supervisor own + what they may control. */
 function mayChangeExtension(user: Principal, ext: string): boolean {
-  if (user.role === 'admin') return true;
-  const own = user.extension ? String(user.extension) : '';
-  if (user.role === 'agent') return !!own && own === ext;
-  if (own && own === ext) return true;
-  return (user.allowed_agent_extensions || []).map(String).includes(ext);
+  return canControlExtension(user, ext);
 }
 
 @Controller()

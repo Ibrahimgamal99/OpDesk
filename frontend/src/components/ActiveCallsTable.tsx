@@ -3,7 +3,7 @@ import { Phone, PhoneOff, ArrowRightLeft, User, PhoneIncoming, PhoneOutgoing, Ar
 import { useTranslation } from 'react-i18next';
 import type { CallInfo, ExtensionStatus } from '../types';
 import { StatusBadge, DEVICE_STATUS_META } from './statusBadge';
-import { getUser } from '../auth';
+import { canControlExtension, getUser } from '../auth';
 import { SuperviseActions, type SuperviseMode } from './SuperviseActions';
 import { ROUTE_TONE, routeGroup, routeLabel, type RouteGroup } from './liveRoute';
 import { Badge, Dropdown, EmptyState, Table } from './ui';
@@ -133,8 +133,13 @@ interface CallActionsProps {
 
 /** The supervisor controls for one call, with its own transfer form. A component rather
  *  than inline cell markup so each row keeps its own open/closed transfer state. */
-function CallActions({ call, onSupervisorAction, onHangup, onTransfer, onTakeOver }: CallActionsProps) {
+function CallActions({ call, onSupervisorAction, onHangup: hangup, onTransfer: transfer, onTakeOver: takeOver }: CallActionsProps) {
   const { t } = useTranslation();
+  // A call the user may only watch (a view-only assignment): listen, but no call control.
+  const mayControl = canControlExtension(call.extension);
+  const onHangup = mayControl ? hangup : undefined;
+  const onTransfer = mayControl ? transfer : undefined;
+  const onTakeOver = mayControl ? takeOver : undefined;
   const [showTransfer, setShowTransfer] = useState(false);
   const [transferSource, setTransferSource] = useState('');
   const [transferDest, setTransferDest] = useState('');

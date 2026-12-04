@@ -194,7 +194,8 @@
     "pauseReason": "Motivo",
     "pickReason": "Escolha um motivo",
     "pauseTitle": "Colocar {{member}} como Indisponível",
-    "pauseHint": "Indisponível é sempre registrado com um motivo, para que a aderência distinga trabalho de pausas."
+    "pauseHint": "Indisponível é sempre registrado com um motivo, para que a aderência distinga trabalho de pausas.",
+    "longestWait": "Maior espera"
   },
   "agentBoard": {
     "tab": "Agentes",
@@ -470,7 +471,9 @@
       "41": "Falha temporária",
       "42": "Congestionamento na comutação",
       "127": "Interconexão, não especificado"
-    }
+    },
+    "masked": "Atendida por outra equipa",
+    "maskedHint": "Esta fila é partilhada: outra equipa atendeu a chamada."
   },
   "recordings": {
     "loading": "Carregando gravações…",
@@ -622,7 +625,28 @@
     "useSipPasswordLabel": "Entrar no OpDesk com a senha SIP",
     "useSipPasswordHint": "Desativado por padrão: a senha de acesso e a senha SIP são separadas. Ativado, a senha de acesso passa a ser a senha SIP ao salvar (a nova acima, ou senão a atual). Alterações posteriores da senha SIP não a alteram de novo.",
     "sipPasswordUnreadable": "Não foi possível ler a senha SIP do ramal. Digite uma senha de acesso ou defina uma nova senha SIP.",
-    "sipPasswordTooShort": "A senha SIP tem menos de 8 caracteres, curta demais para entrar. Defina uma nova senha SIP ou digite uma senha de acesso."
+    "sipPasswordTooShort": "A senha SIP tem menos de 8 caracteres, curta demais para entrar. Defina uma nova senha SIP ou digite uma senha de acesso.",
+    "grant": {
+      "queue": "Fila",
+      "extension": "Ramal",
+      "queues": "Filas",
+      "queuesHint": "A fila inteira, atenda quem atender.",
+      "selectQueues": "Selecione filas",
+      "extensions": "Ramais individuais",
+      "extensionsHint": "Um agente, sem todo o grupo.",
+      "selectExtensions": "Selecione ramais",
+      "control": "Pode controlar",
+      "controlHint": "Desmarcado = só ver: vê e pode ouvir (conforme os modos acima), mas não pode pausar, desligar da fila, terminar ou transferir."
+    },
+    "accessAll": "Tudo",
+    "noAccess": "Nada atribuído",
+    "manyAssignments": "{{count}} atribuições",
+    "team": "Equipa",
+    "teamLabel": "Grupo",
+    "teamHint": "Um grupo por agente. Uma mudança vale a partir de agora: as chamadas anteriores ficam com o grupo antigo.",
+    "teamNeedsExtension": "Associe primeiro um ramal: um agente pertence a um grupo através do ramal.",
+    "teamConflict": "Ainda em {{list}}: escolha um para resolver.",
+    "grantsIntro": "Pelo que este supervisor é responsável. Um grupo cobre os seus agentes e filas (e as chamadas enquanto lá estiveram); uma fila ou ramal atribuído aqui cobre-o a partir de hoje."
   },
   "groups": {
     "title": "Todos os grupos",
@@ -667,7 +691,30 @@
     "queuesCount_other": "{{count}} filas",
     "supervisorsCount_one": "{{count}} supervisor",
     "supervisorsCount_other": "{{count}} supervisores",
-    "deleteTitle": "Excluir grupo?"
+    "deleteTitle": "Excluir grupo?",
+    "history": {
+      "now": "agora",
+      "start": "o início",
+      "title": "Histórico de grupos de {{ext}}",
+      "none": "Nunca esteve num grupo",
+      "from": "Desde",
+      "to": "Até",
+      "open": "Histórico de grupos"
+    },
+    "archiveTitle": "Arquivar o grupo?",
+    "archiveConfirm": "\"{{name}}\" desaparece das listas e as filas e supervisores são desvinculados agora. O histórico de chamadas mantém-se.",
+    "archive": "Arquivar",
+    "groupArchived": "Grupo arquivado",
+    "archiveHasAgents": "Mova primeiro os agentes para outro grupo",
+    "agentMoved": "Ramal {{ext}} atualizado",
+    "viewOnly": "só ver",
+    "inGroup": "em {{name}}",
+    "conflictsIntro": "Estes agentes ainda estão em mais de um grupo (de antes de um grupo por agente). Escolha o grupo de cada um:",
+    "keepIn": "Manter em {{name}}",
+    "noGroup": "Sem grupo",
+    "noGroupCount": "Sem grupo ({{count}})",
+    "supervisorsFromUsers": "Os supervisores são atribuídos no seu utilizador (Utilizadores → Editar).",
+    "movingIn": "Ao guardar, {{list}} sai do grupo atual a partir de agora. As chamadas anteriores ficam com esse grupo."
   },
   "supervisor": {
     "listen": {
@@ -989,7 +1036,14 @@
       },
       "selectedCount": "{{count}} selecionados",
       "updateFailed": "Falha ao atualizar a chave de API",
-      "yourKey": "Sua chave"
+      "yourKey": "Sua chave",
+      "limit": "Limitar a",
+      "limitHint": "Deixe os três vazios para todos os dados. Caso contrário a chave lê só estes grupos, filas e ramais, com todo o histórico.",
+      "limitGroups": "Grupos",
+      "limitQueues": "Filas",
+      "limitExtensions": "Ramais",
+      "limited": "{{count}} limitados",
+      "allData": "Todos os dados"
     },
     "home": {
       "allSettings": "Todas as configurações",
@@ -2323,8 +2377,16 @@
       "delete": "Excluir",
       "apply": "Aplicar",
       "login": "Entrada",
-      "logout": "Saída"
-    }
+      "logout": "Saída",
+      "live": "Ação ao vivo",
+      "denied": "Recusado",
+      "play": "Reproduzido",
+      "download": "Transferido",
+      "export": "Exportado"
+    },
+    "retention": "Manter registos",
+    "retentionDays": "Manter {{count}} dias",
+    "retentionFailed": "Não foi possível guardar o tempo de retenção."
   },
   "profileStatus": {
     "availability": "Disponibilidade",
@@ -2442,7 +2504,8 @@
     "queuesDnd": "Fora enquanto Não perturbe estiver ativado · restaurado depois",
     "timeline": "Abrir linha do tempo",
     "calls": "Chamadas de hoje",
-    "call": "Ligar para {{ext}}"
+    "call": "Ligar para {{ext}}",
+    "viewOnly": "Só ver: pode observar este ramal, não alterá-lo."
   },
   "extCard": {
     "registered": "Registrado",

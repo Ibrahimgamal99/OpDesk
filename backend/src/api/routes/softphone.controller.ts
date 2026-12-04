@@ -10,6 +10,7 @@ import type { Request } from 'express';
 import { env } from '../../core/config';
 import { setRedactedAuditDetail } from '../../core/audit';
 import { getLogger } from '../../core/logger';
+import { canControlExtension, controlExtensions } from '../../core/scope';
 import { truthy } from '../../core/py';
 import type { Principal } from '../../core/security';
 import * as dbm from '../../db/db-manager';
@@ -529,13 +530,9 @@ export async function mobileSetup(req: Request, user: Row): Promise<Record<strin
   };
 }
 
-/** Admin: any extension. Agent: only their own. Supervisor: their own or an allowed one. */
+/** Admin: any extension. Agent: only their own. Supervisor: their own or one they may control. */
 export function mayChangeExtension(currentUser: Principal, ext: string): boolean {
-  const own = Boolean(currentUser.extension) && String(currentUser.extension) === ext;
-  if (currentUser.role === 'admin') return true;
-  if (currentUser.role === 'agent') return own;
-  if (currentUser.role === 'supervisor') return own || (currentUser.allowed_agent_extensions || []).map(String).includes(ext);
-  return false;
+  return canControlExtension(currentUser, ext);
 }
 
 @Controller()
@@ -673,7 +670,7 @@ export class SoftphoneController {
 
   /**
    * Extensions of OpDesk users with their WebRTC flag. Admin: all; anyone else: their own
-   * extension plus allowed_agent_extensions (the same rule the DND and WebRTC switches use).
+   * extension plus the ones they may control (the same rule the DND and WebRTC switches use).
    */
   @Get('/api/settings/extensions/webrtc')
   @Auth('user')
@@ -681,9 +678,7 @@ export class SoftphoneController {
     const currentUser = principal(req);
     const all = await dbm.getExtensionsWithWebrtcFromUsers();
     if (currentUser.role === 'admin') return { extensions: all };
-    const allow = new Set<string>();
-    if (currentUser.extension) allow.add(String(currentUser.extension));
-    for (const e of currentUser.allowed_agent_extensions || []) allow.add(String(e));
+    const allow = new Set(controlExtensions(currentUser) ?? []);
     return { extensions: all.filter((e) => allow.has(String(e.extension))) };
   }
 

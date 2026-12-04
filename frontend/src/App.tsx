@@ -113,7 +113,14 @@ export interface PendingUserFormSnapshot {
   extension: string;
   role: 'admin' | 'supervisor' | 'agent';
   monitor_modes: string[];
+  /** A supervisor's group assignments. */
   group_ids: string[];
+  /** A supervisor's direct queue / extension assignments, and the ones that are view only (`type:key`). */
+  queue_keys?: string[];
+  ext_keys?: string[];
+  view_only?: string[];
+  /** An agent's team ('' = no group). */
+  group_id?: string;
 }
 
 type AppProps = { onLogout: () => void };

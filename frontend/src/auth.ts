@@ -26,6 +26,10 @@ export type User = {
   allowed_agent_extensions?: string[] | null;
   /** Admin: undefined (see all). Supervisor: list of queue names they can see. */
   allowed_queue_names?: string[] | null;
+  /** Extensions they may act on (break, DND, queue login, hang up, transfer); null = any. */
+  control_agent_extensions?: string[] | null;
+  /** Agents: colleagues are shown as presence only (the server sends nothing more). */
+  presence_only?: boolean;
   /** True when the user's extension has queues to log in to (queue agent); false for
    *  a plain extension. Undefined on servers that predate the flag. */
   is_agent?: boolean;
@@ -53,6 +57,22 @@ export function isFilteredScope(): boolean {
     (Array.isArray(u.allowed_agent_extensions) && u.allowed_agent_extensions.length > 0) ||
     (Array.isArray(u.allowed_queue_names) && u.allowed_queue_names.length > 0)
   );
+}
+
+/**
+ * Whether the signed-in user may act on `ext` (the server checks it again): admin any,
+ * everyone their own, a supervisor what their assignments allow (view-only ones not).
+ */
+export function canControlExtension(ext: string): boolean {
+  const u = getUser();
+  if (!u) return false;
+  if (u.role === 'admin') return true;
+  if (u.extension && String(u.extension) === ext) return true;
+  if (u.role === 'agent') return false;
+  const list = u.control_agent_extensions;
+  // A session from before the list existed: the server still decides.
+  if (list === undefined) return true;
+  return list === null || list.map(String).includes(ext);
 }
 
 /** Human-readable label for a single mode. */
