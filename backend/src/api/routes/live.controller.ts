@@ -13,7 +13,7 @@ import { setRedactedAuditDetail } from '../../core/audit';
 import { getLogger } from '../../core/logger';
 import { dateIso, isoformat } from '../../core/py';
 import { canControlExtension, historyExtensions, periodsOf } from '../../core/scope';
-import { computeExtensionReport } from '../../services/analytics';
+import { computeExtensionReport, computeOwnExtensionStats } from '../../services/analytics';
 import { runtime } from '../../core/runtime';
 import * as dbm from '../../db/db-manager';
 import { broadcastStateNow } from '../../core/event-bridge';
@@ -97,16 +97,23 @@ export class LiveController {
    * the caller may read (an agent: their own; a supervisor: their agents; admin: all), so a
    * card never shows figures Call History would hide. Cached 30 s per scope: every open
    * Extensions page polls it.
+   *
+   * An agent's own card counts as their own call list does (My Performance, the list the
+   * card opens): every call that rang them and nobody answered is a missed call of theirs,
+   * a call a colleague answered is not theirs. Everyone else's figures credit each call to
+   * the extension that took it, as the Analytics Extensions report does.
    */
   @Get('/api/extensions/today-stats')
   @Auth({ scope: 'calls:read' })
   async getExtensionsTodayStats(@Req() req: Request) {
-    const scope = historyExtensions(principal(req));
+    const p = principal(req);
+    const scope = historyExtensions(p);
     const today = dateIso(new Date());
-    const key = `${today}|${scope === null ? '*' : [...scope].sort().join(',')}|${JSON.stringify(periodsOf(scope))}`;
+    const own = p.role === 'agent' && !p.api_key ? String(p.extension ?? '').trim() : '';
+    const key = `${today}|${own ? `own:${own}` : scope === null ? '*' : [...scope].sort().join(',')}|${JSON.stringify(periodsOf(scope))}`;
     const hit = todayStatsCache.get(key);
     if (hit && Date.now() - hit.at < TODAY_STATS_TTL_MS) return hit.data;
-    const rows = await computeExtensionReport(today, today, scope);
+    const rows = own ? [await computeOwnExtensionStats(own, today, today)] : await computeExtensionReport(today, today, scope);
     const data = { date: today, stats: Object.fromEntries(rows.map((r) => [r.extension, r])) };
     if (todayStatsCache.size > 50) todayStatsCache.clear();
     todayStatsCache.set(key, { at: Date.now(), data });

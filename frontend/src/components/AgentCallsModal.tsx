@@ -21,6 +21,8 @@ interface Props {
   name: string;
   dateRange: DateRange;
   onClose: () => void;
+  /** The viewer's own calls (an agent's own card): their own list, which agents may read. */
+  mine?: boolean;
 }
 
 /**
@@ -32,7 +34,7 @@ interface Props {
  * here, so the totals can exceed the table row, which credits each call to the one agent
  * who took it.
  */
-export function AgentCallsModal({ agent, name, dateRange, onClose }: Props) {
+export function AgentCallsModal({ agent, name, dateRange, onClose, mine = false }: Props) {
   const { t } = useTranslation();
   return (
     <Modal
@@ -51,7 +53,7 @@ export function AgentCallsModal({ agent, name, dateRange, onClose }: Props) {
       }
       footer={<button type="button" className="btn" onClick={onClose}>{t('common.close', 'Close')}</button>}
     >
-      <AgentCallsView agent={agent} dateRange={dateRange} />
+      <AgentCallsView agent={agent} dateRange={dateRange} mine={mine} />
     </Modal>
   );
 }

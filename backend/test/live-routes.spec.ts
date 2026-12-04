@@ -11,6 +11,10 @@ jest.mock('../src/db/db-manager', () => ({
   syncQueuesFromList: jest.fn(async () => undefined),
 }));
 jest.mock('../src/core/security', () => ({ principalOf: (req: { principal?: unknown }) => req.principal ?? null }));
+jest.mock('../src/services/analytics', () => ({
+  computeExtensionReport: jest.fn(async () => [{ extension: '1001', total_calls: 9 }, { extension: '1002', total_calls: 4 }]),
+  computeOwnExtensionStats: jest.fn(async (ext: string) => ({ extension: ext, total_calls: 2 })),
+}));
 
 import * as dbm from '../src/db/db-manager';
 import { HttpError } from '../src/api/http-error';
@@ -160,4 +164,17 @@ test('status: a supervisor gets the counts of their own team, no PBX-wide totals
   expect(await ctl.getStatus(req())).toEqual({ connected: true, extensions_count: 2, active_calls: 1 });
   who = { id: 6, role: 'supervisor', extension: null, live_agent_extensions: [], live_queue_names: [] };
   expect(await ctl.getStatus(req())).toEqual({ connected: true, extensions_count: 0, active_calls: 0 });
+});
+
+test("today-stats: an agent's own card counts as their own list; everyone else's by who took the call", async () => {
+  const analytics = jest.requireMock('../src/services/analytics');
+  who = { id: 7, role: 'agent', extension: '1005' };
+  expect(await ctl.getExtensionsTodayStats(req())).toMatchObject({ stats: { '1005': { extension: '1005', total_calls: 2 } } });
+  expect(analytics.computeOwnExtensionStats).toHaveBeenCalledWith('1005', expect.any(String), expect.any(String));
+  expect(analytics.computeExtensionReport).not.toHaveBeenCalled();
+
+  who = ADMIN;
+  const all = (await ctl.getExtensionsTodayStats(req())) as { stats: Record<string, unknown> };
+  expect(Object.keys(all.stats)).toEqual(['1001', '1002']);
+  expect(analytics.computeExtensionReport).toHaveBeenCalledWith(expect.any(String), expect.any(String), null);
 });

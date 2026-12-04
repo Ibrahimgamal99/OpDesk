@@ -828,6 +828,26 @@ describe('one agent\'s calls', () => {
     expect(dbm.linkedidsWithExtensions).toHaveBeenLastCalledWith(['L1', 'L2', 'L3'], ['1012'], { answered: true });
   });
 
+  test("an agent's own card counts as their own list: a ring nobody answered is theirs, a colleague's answer is not", async () => {
+    settings();
+    const dbm = jest.requireMock('../src/db/db-manager');
+    dbm.linkedidsWithExtensions.mockResolvedValueOnce(new Set());
+    mocked(callLog).mockResolvedValue([
+      // Ring-all, nobody answered; the queue rang 1015 last, so the call is credited to 1015.
+      row({ linkedid: 'M1', call_type: 'IN', app: 'queue', dst: '800', extension: '1015', status: 'MISSED' }),
+      // A colleague answered.
+      row({ linkedid: 'M2', call_type: 'IN', app: 'queue', dst: '800', extension: '1016', status: 'ANSWERED', talk: 50 }),
+      row({ linkedid: 'M3', call_type: 'IN', app: 'queue', dst: '800', extension: '1012', status: 'ANSWERED', talk: 30 }),
+      row({ linkedid: 'M4', call_type: 'OUT', extension: '1012', status: 'ANSWERED', talk: 10 }),
+    ]);
+    A.clearAgentCallsCache();
+    const st = await A.computeOwnExtensionStats('1012', '2026-10-19', '2026-10-19');
+    expect(st).toMatchObject({
+      extension: '1012', total_calls: 3, inbound_calls: 2, inbound_answered: 1, missed_calls: 1,
+      outbound_calls: 1, outbound_answered: 1, internal_calls: 0, talk_secs: 40, aht_secs: 20,
+    });
+  });
+
   test('direction and status filter the list, never the summary', async () => {
     settings();
     mocked(callLog).mockResolvedValueOnce([
