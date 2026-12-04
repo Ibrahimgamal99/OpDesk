@@ -7,7 +7,7 @@ Reference material for operating OpDesk and for integrating with it.
 | Guide | What it covers |
 |---|---|
 | [guides/installation.md](guides/installation.md) | Supported systems (Issabel 5, FreePBX 16/17), ports and the Apache conflict, what the installer does per OS, native and Docker installs, running, updating (including from the Python backend), troubleshooting. |
-| [guides/configuration.md](guides/configuration.md) | `backend/.env`, every Settings sub-tab, roles, visibility and groups, audit log, debugging. |
+| [guides/configuration.md](guides/configuration.md) | `backend/.env`, every Settings sub-tab, roles, teams and dated scope (groups, supervisor assignments, view-only, shared queues), audit log, debugging. |
 | [guides/analytics.md](guides/analytics.md) | Every KPI, how it is computed, and how to tune it. |
 | [guides/mobile-push.md](guides/mobile-push.md) | Mobile softphone: QR sign-in, RFC 8599 wake-up, Firebase and APNs setup, Web Push, troubleshooting. |
 

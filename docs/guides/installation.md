@@ -195,7 +195,37 @@ To switch an existing LAN install to a public domain, run it once with the domai
 sudo OPDESK_DOMAIN=opdesk.example.com OPDESK_LE_EMAIL=admin@example.com ./install.sh
 ```
 
-For Docker: `git pull && docker compose up --build -d`.
+Before the restart, the installer dumps the OpDesk database (gzip) to `/var/backups/opdesk-update-<date>/` and keeps the last 5; a failed dump is a warning and the update goes on. To go back to one, restore it whole, with the code it belongs to:
+
+```bash
+sudo systemctl stop opdesk
+sudo mysql -e 'DROP DATABASE `OpDesk`'      # the dump recreates it as it was
+zcat /var/backups/opdesk-update-<date>/OpDesk.sql.gz | sudo mysql
+cd /opt/OpDesk && git checkout <the commit you were on>   # then: sudo ./install.sh --update --yes --no-pull
+```
+
+Restore into an emptied database, not over the current one: tables a newer version added would otherwise stay behind next to the restored ones.
+
+For Docker, back up first, then update:
+
+```bash
+mysqldump --single-transaction OpDesk | gzip > opdesk-$(date +%F).sql.gz
+git pull && docker compose up --build -d
+```
+
+### Upgrading to dated teams (team scope)
+
+The release that dates group membership and supervisor scope changes the database once, on the first start:
+
+1. The old group links (`user_groups`, `group_agents`, `group_queues`) are copied, in one transaction, into the dated tables (`agent_group_history`, `queue_group_history`, `scope_grants`, `user_extension_history`). Every copied row counts "from the beginning", so nobody loses what they saw before the upgrade. Old hidden per-user groups (`user_<id>`) become direct assignments and are archived.
+2. The old tables are dropped. If the copy fails, nothing is changed and it is tried again on the next start; the log says which step failed (`journalctl -u opdesk | grep "dated scope"`).
+
+Afterwards:
+
+- Press **Ctrl+F5** in the browser.
+- On the **Groups** tab, settle any agent shown as still in more than one group (**Keep in …**).
+- Review supervisors on the user form: tick off **May control** where they should only watch.
+- API clients: the user, group and API key payloads changed; see [Teams and scope](configuration.md#teams-and-scope) and the [endpoint reference](../api/endpoints.md).
 
 ### Upgrading from the Python backend (OpDesk 1.x)
 

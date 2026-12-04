@@ -30,14 +30,17 @@ curl -X POST https://opdesk.example.com/api/auth/login \
 ### `GET /api/auth/me`
 **Auth:** JWT (any). Returns the caller's own profile and effective scope: `id`,
 `username`, `name`, `role`, `extension`, `monitor_modes`, `allowed_agent_extensions`,
-`allowed_queue_names`, `is_agent`.
+`allowed_queue_names` (history scope), `control_agent_extensions` (what they may act on;
+`null` = any), `presence_only` (agents: colleagues are presence only), `is_agent`.
 
 ---
 
 ## Live calls, extensions and queues
 
-These return the caller's **live** scope: an agent sees their own extension and the
-agents and queues of their groups.
+These return the caller's **live** scope: an agent sees their own extension in full and
+their group's colleagues and queues as presence only (no call details, timers or waiting
+callers; see [Visibility](overview.md#visibility)); a supervisor what their assignments
+cover now.
 
 ### `GET /api/extensions`
 **Auth:** JWT (any) · **Key:** `calls:read`
@@ -135,8 +138,8 @@ curl -X POST https://opdesk.example.com/api/integration/click-to-call \
 
 > **Authorisation note.** A JWT is accepted as a fallback, so the route adds its own
 > check on top of the scope: admins may originate from any extension, everyone else only
-> from their own or one in their assigned groups. An API key may use any monitored
-> extension.
+> from their own or one their assignments let them control (not a view-only one). An API
+> key may use any monitored extension, or, when limited with `grants`, only those.
 
 ### `GET /api/extension-config`
 **Auth:** JWT (any)
@@ -193,8 +196,11 @@ Exactly one of the two. `transports` works as above. `404`
 
 ## Call history and recordings
 
-All of these apply the caller's **history** scope: an agent sees only calls on their own
-extension, a supervisor the agents and queues of their groups.
+All of these apply the caller's **history** scope, which is dated: a call leg counts only
+when it started while its extension or queue was in the caller's scope (an agent's own
+extension from the day it was given to them; a supervisor's groups for the time each agent
+was in them, their directly assigned queues and extensions from the day of the assignment).
+See [Visibility](overview.md#visibility).
 
 ### `GET /api/call-log`
 **Auth:** JWT (any) · **Key:** `cdr:read`
@@ -227,6 +233,7 @@ Each record carries:
 | `linkedid`, `uniqueid` | Cross-references into the journey, VAD and the CRM push |
 | `call_journey_count` | Number of legs; at least 2 for a supervised call |
 | `is_supervision`, `supervision`, `supervision_count` | Listen/whisper/barge on this call (`supervision_count` only on supervised calls) |
+| `masked` | `true` on a shared queue's call another team answered: it counts, but `src`, `phone_number`, `customer_name`, `did`, `extension`, `agent_name`, `recording_file`, `recording_path`, `QoS` and `ended_by_agent` are `null`, and its journey, VAD and recording are `403`. Absent otherwise |
 
 The outcome comes from the Asterisk hangup cause and dial status (read from CEL), not
 only from the CDR disposition, so a caller who gave up (`MISSED`), an unregistered phone
@@ -343,6 +350,15 @@ The recording directory is where the recorder writes, `/var/spool/asterisk/monit
 `ASTERISK_RECORDING_ROOT_DIR` when the deployment mounts the spool elsewhere. It is shown
 under Settings → Recording but cannot be changed there.
 
+### `GET /api/recording/stream-link?path=`
+**Auth:** JWT (any) · **Key:** `cdr:read`
+
+The same checks as above, once, then `{url, expires_in}`: a link (`/api/recording/stream/{token}`)
+that plays that one file for 30 minutes with `Range` seeking, for an `<audio src>`. The link
+names who asked for it: each request re-checks that the account (or key) still exists, is
+enabled and may still see the call, so a link that leaks, or outlives a move to another
+team, plays nothing (`401` / `403`). Issuing a link writes a `play` row to the audit log.
+
 ### Recording management
 **Auth:** JWT (admin) unless noted. None are key-reachable.
 
@@ -369,7 +385,7 @@ in one file, and the ring-only files of legs that were never answered are remove
 
 The missed-call bell: `{notifications, total}`, where `total` counts every match, not just
 the page. An agent reads their own extension's notifications, a supervisor those of the
-agents in their groups and their own, an admin their own unless `extension` names another.
+extensions in their scope and their own, an admin their own unless `extension` names another.
 Query `extension`, `status` (`new`, `read`, `archived`), `limit`.
 Each notification's `reason` is a canonical [outcome value](webhooks.md#outcome-values)
 (`BUSY`, `UNANSWERED`, `MISSED`, `UNREACHABLE`, `FAILURE`, `NETWORK_ERROR`); rows stored
@@ -382,8 +398,9 @@ by older versions in other spellings are converted on read.
 
 All of these are **Auth:** JWT (supervisor+) · **Key:** `analytics:read`, and accept
 `date_from` / `date_to` (default: the last 30 days, today included). Agents get `403`. A
-supervisor sees the queues and agents of their groups. A database error is a `500`, never
-an empty report.
+supervisor sees what their assignments cover, dated like Call History: an agent who changed
+groups counts for each team only for their own part of the period, to the second. A
+database error is a `500`, never an empty report.
 
 | Endpoint | Returns |
 |---|---|
@@ -574,17 +591,25 @@ All keys, metadata only — the plaintext is unrecoverable after creation.
       "id": 3, "name": "Reporting integration", "key_prefix": "opd_9f2c1a4b",
       "scopes": ["cdr:read", "analytics:read"], "enabled": true,
       "created_by": 1, "last_used_at": "2026-07-27T08:12:44",
-      "expires_at": null, "created_at": "2026-06-01T10:00:00"
+      "expires_at": null, "created_at": "2026-06-01T10:00:00",
+      "grants": [{ "type": "group", "key": "2", "can_control": true }]
     }
   ]
 }
 ```
 
+`grants` is the key's data limit: `[]` means all data.
+
 ### `POST /api/api-keys` → `201`
 
 ```json
-{ "name": "Reporting integration", "scopes": ["cdr:read", "analytics:read"], "expires_at": "2027-01-01" }
+{ "name": "Reporting integration", "scopes": ["cdr:read", "analytics:read"], "expires_at": "2027-01-01",
+  "grants": [{ "type": "group", "key": "2" }, { "type": "queue", "key": "600" }] }
 ```
+
+`grants` is optional: leave it out for a key that reads all data. With it, the key reads
+only those groups (`key` = group id), queues and extensions, with their whole history, and
+click-to-call may dial only from those extensions.
 
 The response is the key's metadata **plus a one-time `key` field**:
 
@@ -603,8 +628,8 @@ Store it now — it is never returned again.
 `400` on a blank name, an empty scope list, or `Unknown scope(s): …`.
 
 ### `PATCH /api/api-keys/{id}`
-Partial update of `name`, `scopes`, `enabled` or `expires_at`. An `expires_at` of `""`
-clears the expiry. `404` if the key does not exist.
+Partial update of `name`, `scopes`, `enabled`, `expires_at` or `grants`. An `expires_at`
+of `""` clears the expiry; `grants: []` removes the limit. `404` if the key does not exist.
 
 ### `DELETE /api/api-keys/{id}` → `204`
 Revokes the key. It stops authenticating immediately.
@@ -685,7 +710,19 @@ recorded — except sign-in, browser log relay, the log-capture toggles, the loo
 hooks and device-token and push-subscription refreshes, which are noise. A supervisor or
 admin changing another extension's presence over the WebSocket (`agent_set_status`,
 `agent_login`, `agent_logout`, `agent_wrapup_done` with `agent`) is recorded too, as
-`update` on `agent_presence`, with the action in `detail`. Request bodies
+`update` on `agent_presence`, with the action in `detail`. Reads and actions that the
+middleware would not see are recorded as well:
+
+| `action` | `entity_type` | When |
+|---|---|---|
+| `live` / `denied` | `live_action` | Listen, whisper, barge, hang-up, transfer, take-over, queue add/remove/pause/unpause or a presence change on someone else's extension over the WebSocket, allowed or refused |
+| `play` | `recording` | A recording stream link was issued (once per playback, not per seek) |
+| `download` | `recording` | A recording was fetched with `GET /api/recordings/{path}` or `GET /api/call-log/recording/{id}` |
+| `export` | the path's first segment | Any `GET …/export` (call log, analytics, reports) that answered `2xx`; the query is in `detail` |
+| `denied` | the path's first segment | Any request a signed-in user or API key got `403` for |
+
+Rows older than `AUDIT_RETENTION_DAYS` (default `365`; set from the Audit log page) are
+deleted nightly. Request bodies
 are never stored as they are: a route records what the change carried in `detail`, built
 from an explicit field list, with every secret-named field (`password`, `api_key`,
 `*_SECRET`, `*_PASS`, …) replaced by `"********"` — the row says a secret changed, never
@@ -693,8 +730,8 @@ what to.
 
 | Query | Notes |
 |---|---|
-| `action` | `create`, `update`, `delete`, … |
-| `entity_type` | What was changed: `user`, `group`, `settings`, `api_key`, `agent_presence`, … |
+| `action` | `create`, `update`, `delete`, `live`, `denied`, `play`, `download`, `export`, … |
+| `entity_type` | What was changed: `user`, `group`, `settings`, `api_key`, `agent_presence`, `live_action`, `recording`, … |
 | `actor` | The acting user's name, username or extension |
 | `from`, `to` | `YYYY-MM-DD`, inclusive |
 | `limit`, `cursor` | Cursor paging, newest first; pass the previous page's `next_cursor` |
@@ -734,8 +771,10 @@ the admin role. None are key-reachable.
 
 | Area | Paths |
 |---|---|
-| Supervisor's team | `GET /api/settings/users`: the agents of their groups, read-only (their groups, agents and queues only). Creating or changing users is admin only. |
-| Users, groups, agents, queues | `/api/settings/users*`, `/api/settings/groups*`, `/api/settings/agents`, `/api/settings/queues`. A username, extension or group name already in use is `409`. A user's `password` (8+ characters) is the OpDesk sign-in password only and never changes the extension's SIP secret; that is `PUT /api/settings/extensions/{extension}/credentials`. Unlinking or moving a user off an extension, deactivating them, or deleting them gives that extension a fresh random SIP secret (its phones sign out), so the person can no longer register with the one they knew. A save that landed in OpDesk but not in the PBX (name, secret or reload) is a `502` that says what did not apply. |
+| Supervisor's team | `GET /api/settings/users`: the agents they currently see live, read-only, with `group_ids` trimmed to their own groups. Creating or changing users is admin only. |
+| Teams (groups) | `GET /api/settings/groups` lists the groups not archived: `{id, name, agent_extensions, queues: [{extension, queue_name}], supervisors: [{user_id, can_control}], conflicts}` (current members; `conflicts` = agents still in another group too, from before one group per agent). `POST` / `PUT /api/settings/groups/{id}` take `name`, `agent_extensions`, `queue_extensions`; each list sent replaces the current one **from now**: an agent added leaves their old group, one taken out is left with no group. `DELETE` archives the group (`409` while it has agents): its queue links and supervisor assignments end, its history stays |
+| Agent membership | `PUT /api/settings/agent-membership/{extension}` `{"group_id": 5}` (or `null` for no group) moves one agent extension, effective now, ending every other membership (how a conflict is settled). `GET /api/settings/agent-membership/{extension}/history` → `{extension, history: [{group_id, group_name, from, to}]}`, newest first; `from` `1970-01-01 …` means "from before history was kept", `to` `null` means current |
+| Users, agents, queues | `/api/settings/users*`, `/api/settings/agents`, `/api/settings/queues`. A user row carries `grants` (supervisor: `[{type: "group" \| "queue" \| "extension", key, can_control}]`) and `group_ids` (agent: their extension's current group). `POST` / `PUT /api/settings/users/{id}` take `grants` (replaces a supervisor's assignments; a removed one ends now, a new one starts now, a `can_control` change applies in place) and `group_id` (moves an agent's extension, effective now; `null` = no group; `400` for an unknown group). Changing a supervisor to another role, or deactivating them, ends all their assignments. A username, extension or group name already in use is `409`. A user's `password` (8+ characters) is the OpDesk sign-in password only and never changes the extension's SIP secret; that is `PUT /api/settings/extensions/{extension}/credentials`. Unlinking or moving a user off an extension, deactivating them, or deleting them gives that extension a fresh random SIP secret (its phones sign out), so the person can no longer register with the one they knew. A save that landed in OpDesk but not in the PBX (name, secret or reload) is a `502` that says what did not apply. |
 | Contacts phonebook | `GET /api/contacts?search=&limit=&cursor=`, `GET /api/contacts/{id}` (any role; key: `contacts:read`), `POST /api/contacts`, `POST /api/contacts/bulk` (admin; key: `contacts:write`, upsert with precedence manual > api > crm, max 500 per request), `PUT|DELETE /api/contacts/{id}` (admin) — see [contact-lookup.md](contact-lookup.md) |
 | Raw settings key/value store | `GET|POST /api/settings`, `GET /api/settings/{key}` — secrets read back as `"********"`, and posting the mask keeps the stored value |
 | WebRTC provisioning | `GET /api/webrtc/config`, `GET /api/settings/extensions/webrtc`, `GET /api/settings/extensions/{extension}/credentials` (admin; includes `max_contacts`, `null` when the PBX database cannot be read), `PUT /api/settings/extensions/{extension}/webrtc` |

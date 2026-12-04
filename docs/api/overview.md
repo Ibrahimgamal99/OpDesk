@@ -46,6 +46,7 @@ curl -X POST https://opdesk.example.com/api/auth/login \
     "role": "admin", "extension": "1001",
     "monitor_modes": ["listen", "whisper", "barge"],
     "allowed_agent_extensions": null, "allowed_queue_names": null,
+    "control_agent_extensions": null, "presence_only": false,
     "is_agent": false
   }
 }
@@ -113,28 +114,57 @@ not advertise scopes that gate nothing.
 | Role | Sees |
 |---|---|
 | `admin` | Everything, plus configuration, user management, logs, the audit log and API keys. |
-| `supervisor` | Live state, history and analytics for the agents and queues in their groups. Cannot manage users, groups, or API keys. |
-| `agent` | Their own call history; live state for their own extension and for the agents and queues of their groups. No analytics. |
+| `supervisor` | Live state, history and analytics for what an admin assigned them: groups, queues and single extensions. Cannot manage users, groups, or API keys. |
+| `agent` | Their own call history; live state for their own extension, and for their group's colleagues and queues as presence only. No analytics. |
 
-An API key authenticates as a **system** principal: unrestricted rows (no group
-filtering), bounded by its scopes rather than by a role.
+An API key authenticates as a **system** principal, bounded by its scopes rather than by a
+role. It reads every row unless an admin limited it to some groups, queues or extensions
+(`grants` on the key); a limited key reads those by the same rules as a supervisor's
+assignments, with their whole history.
 
 ### Visibility
 
-OpDesk applies two scopes to every principal. **History** governs call history, the
-CSV export, recordings, Call Journey, VAD, notifications and analytics. **Live** governs
-the extensions, active-calls and queues panels, the matching REST routes and the
-WebSocket frames.
+OpDesk applies three scopes to every principal. **History** governs call history, the
+CSV export, recordings, Call Journey, VAD, notifications, analytics and reports. **Live**
+governs the extensions, active-calls and queues panels, the matching REST routes and the
+WebSocket frames. **Control** governs actions on an extension: break, Available, queue
+login and logout, DND, hang-up, transfer, take-over, click-to-call, queue pause and remove.
 
-| Principal | History scope | Live scope |
-|---|---|---|
-| admin, API key | everything | everything |
-| supervisor | the agent extensions and queues of the groups they belong to | the same |
-| agent | **their own extension only** | their own extension, plus every agent extension and queue of every group they belong to |
+History is **dated**. Group membership, queue links, extension ownership and supervisor
+assignments each carry the period they were in force, and a call **leg** counts only when
+it started inside the period of the extension or queue it matches. An agent who moves from
+group A to group B at 14:00 leaves their earlier calls with A's supervisors and brings the
+later ones to B's.
 
-A request for a single call outside the caller's history scope — a journey, a VAD
-analysis, a recording — returns `403` with `Not allowed to view this call`, not an empty
-result. Lists are filtered silently.
+| Principal | History | Live | Control |
+|---|---|---|---|
+| admin | everything | everything | everything |
+| API key | everything, or its `grants` (same rules as a supervisor) | the same | the same |
+| supervisor | own extension; each **group** assignment: its agents for the periods they were in it, its queues for the periods they were linked; each **queue** or **extension** assignment: from the day it was made | own extension and what the assignments cover now | own extension and the assignments with `can_control` |
+| agent | **their own extension**, from the day it was given to them | own extension, plus the current members and queues of their group as **presence only** | own extension |
+
+Only a supervisor's **current** assignments count: an assignment that ended gives no access,
+to its past either.
+
+**Shared queues.** A queue a supervisor reaches only through a group shows its unanswered
+and abandoned calls in full. A call there that an agent outside their scope answered is
+listed and counted with `masked: true` and its caller, agent and recording fields set to
+`null`, and opening it is `403`. A queue assigned directly shows every call.
+
+**Presence only.** For an agent, colleagues in `state_update` / `initial_state` and
+`GET /api/extensions` keep `extension`, `name`, `status`, `dnd` and, in `agent_states`,
+`state`, `reason_code`, `is_agent`, `queue_logged_in`, `signed_off`. Call details, contact
+names, timers, other agents' active calls, waiting callers (`queue_entries`) and other
+members' queue rows are never sent; each queue keeps `calls_waiting` and
+`longest_wait_secs`. Frames about one extension reach an agent only for their own.
+
+`GET /api/auth/me` and the login response say what the screens may offer:
+`control_agent_extensions` (`null` = any) and `presence_only`. The server checks every
+action again regardless.
+
+A request for a single call outside the caller's history scope (a journey, a VAD
+analysis, a recording) returns `403` with `Not allowed to view this call`, not an empty
+result. Lists are filtered silently. Every `403` is written to the audit log.
 
 ---
 
@@ -290,7 +320,16 @@ and the agent-presence actions:
 `agent` defaults to the caller's own extension. An agent can act only on their own
 extension (`Not allowed to control this agent` otherwise), and the queue-member actions
 (`queue_pause`, `queue_unpause`, …) are refused for the agent role. A supervisor can act on
-the agents of their groups, an admin on any extension.
+the extensions their control scope covers (assignments with `can_control`), an admin on any
+extension. Actions that apply to the whole agent (break, Available, DND, queue login and
+logout) only need the agent in scope; `queue_pause`, `queue_remove` and the other
+queue-member actions also need that queue in the supervisor's live scope. Listen, whisper
+and barge need the target in the live scope and the mode in `monitor_modes`, so a view-only
+assignment still allows them.
+
+Every one of these actions on someone else's extension writes an audit-log row, allowed
+(`live`) or refused (`denied`), with entity type `live_action`; listen, whisper and barge
+also record the supervisor's user id with the call.
 
 When the change is made for someone else, that agent's connections get a
 `presence_changed_by` frame (the web UI shows it as a message such as "sup set you on
