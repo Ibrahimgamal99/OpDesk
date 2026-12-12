@@ -124,8 +124,16 @@ export async function startRealtime(opts: StartRealtimeOptions = {}): Promise<bo
   } catch (e) {
     log.warning('Reachability hydrate failed: %s', e);
   }
-  monitor.registerEventCallback((ev) => agentState.handleAmiEvent(ev));
-  monitor.registerEventCallback((ev) => registration.handleAmiEvent(ev));
+  // Presence writes to the database on call events: off the AMI pipeline, so a stalled write
+  // never holds the call tracker (and the live cards) behind it. One queue for both keeps
+  // their order relative to each other as it was; each re-reads the monitor's current state.
+  monitor.registerEventCallback(
+    async (ev) => {
+      await agentState.handleAmiEvent(ev);
+      await registration.handleAmiEvent(ev);
+    },
+    { detached: true },
+  );
   try {
     await agentState.hydrate();
   } catch (e) {

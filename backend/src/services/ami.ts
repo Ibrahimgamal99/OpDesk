@@ -104,6 +104,8 @@ interface VadPending {
 }
 
 export type EventCallback = (p: AmiMessage) => unknown;
+/** A detached event callback this many events behind the stream is worth a warning. */
+export const DETACHED_BACKLOG_WARN = 500;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -409,6 +411,7 @@ export class AMIExtensionsMonitor {
   /** ext -> channel driver (PJSIP / SIP / ...), learned from channels, members and the PBX DB. */
   techByExt: Map<string, string> = new Map();
   eventCallbacks: EventCallback[] = [];
+  private detachedCallbacks: Map<EventCallback, EventCallback> = new Map();
   rawEventSink: ((p: AmiMessage) => unknown) | null = null; // System Logs: every AMI event
 
   // Queue state
@@ -1184,12 +1187,41 @@ export class AMIExtensionsMonitor {
     }
   }
 
-  registerEventCallback(callback: EventCallback): void {
-    this.eventCallbacks.push(callback);
+  /**
+   * Run `callback` for every AMI event, after the event's own handler. By default the event
+   * pipeline waits for it. `detached` gives it its own queue instead: it still sees every event
+   * once and in order, but the pipeline does not wait. For callbacks that write to the
+   * database: when MySQL stalls (a disk that stops completing writes), an awaited write held
+   * every later AMI event, Hangups included, and the cards kept showing calls that were over.
+   */
+  registerEventCallback(callback: EventCallback, opts: { detached?: boolean } = {}): void {
+    if (!opts.detached) {
+      this.eventCallbacks.push(callback);
+      return;
+    }
+    let chain: Promise<void> = Promise.resolve();
+    let backlog = 0;
+    const wrapped: EventCallback = (p) => {
+      backlog += 1;
+      if (backlog === DETACHED_BACKLOG_WARN) log.warning('Event callback is %d events behind the AMI stream (slow database?)', backlog);
+      chain = chain
+        .then(() => callback(p))
+        .then(
+          () => undefined,
+          (e) => log.error('Event callback error: %s', errText(e)),
+        )
+        .finally(() => {
+          backlog -= 1;
+        });
+    };
+    this.detachedCallbacks.set(callback, wrapped);
+    this.eventCallbacks.push(wrapped);
   }
 
   unregisterEventCallback(callback: EventCallback): void {
-    const i = this.eventCallbacks.indexOf(callback);
+    const target = this.detachedCallbacks.get(callback) ?? callback;
+    this.detachedCallbacks.delete(callback);
+    const i = this.eventCallbacks.indexOf(target);
     if (i !== -1) this.eventCallbacks.splice(i, 1);
   }
 
