@@ -350,7 +350,7 @@ export function RecordingSettings({ card, isAdmin, onStatus }: RecordingSettings
                 <Alert tone="error" className="u-mt-2">
                   {t('settings.recording.hookConflict', {
                     files: [...new Set(policy.hook_conflicts.map(c => c.file).filter(Boolean))].join(', ') || '?',
-                    defaultValue: 'Recording is switched on, but OpDesk is not the one recording: {{files}} already defines the PBX predial hooks (another call recorder is installed). The direction and extension switches below have no effect until that recorder is turned off.',
+                    defaultValue: 'Recording is switched on, but {{brand}} is not the one recording: {{files}} already defines the PBX predial hooks (another call recorder is installed). The direction and extension switches below have no effect until that recorder is turned off.',
                   })}
                 </Alert>
               )}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Loader2, Signal, Power, PowerOff, BarChart3, ShieldCheck, Smartphone, Disc, Settings, Pause,
-  Search, ChevronRight, Plug, KeyRound, ArrowLeft, AudioLines, BrickWall,
+  Search, ChevronRight, Plug, KeyRound, ArrowLeft, AudioLines, BrickWall, Palette,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, getUser } from '../auth';
@@ -17,6 +17,8 @@ import { RecordingSettings } from './RecordingSettings';
 import { ContactCenterSettings } from './ContactCenterSettings';
 import { CodecSettings } from './CodecSettings';
 import { FirewallSettings, type GeoipStatus } from './FirewallSettings';
+import { BrandingSettings } from './BrandingSettings';
+import { useBranding } from '../contexts/BrandingContext';
 import {
   Alert, Badge, Card, EmptyState, FormSection, Page, SearchInput, Toggle, Toolbar,
   matches, prepareQuery,
@@ -30,7 +32,7 @@ export type SectionCard = Pick<CardProps, 'icon' | 'title' | 'description' | 'ac
 
 export type SettingsTab =
   | 'integrations' | 'api-keys' | 'qos' | 'analytics' | 'sip-tls' | 'codecs' | 'mobile-wake' | 'recording' | 'not-ready-codes'
-  | 'firewall';
+  | 'firewall' | 'branding';
 
 /* ── Settings Home ─────────────────────────────────────────────────────
    The panel opens on a searchable grid of every section rather than on one
@@ -39,12 +41,13 @@ export type SettingsTab =
    so existing `/settings?tab=` links keep working.                        */
 const SETTINGS_TABS: SettingsTab[] = [
   'integrations', 'api-keys', 'qos', 'analytics', 'sip-tls', 'codecs', 'mobile-wake', 'recording', 'not-ready-codes',
-  'firewall',
+  'firewall', 'branding',
 ];
 
-type SettingsCategory = 'telephony' | 'security' | 'recording' | 'access' | 'contact-center' | 'analytics';
+type SettingsCategory = 'general' | 'telephony' | 'security' | 'recording' | 'access' | 'contact-center' | 'analytics';
 
 const CATEGORIES: { key: SettingsCategory; labelKey: string; fallback: string }[] = [
+  { key: 'general',        labelKey: 'settings.home.cat.general',       fallback: 'General' },
   { key: 'telephony',      labelKey: 'settings.home.cat.telephony',     fallback: 'Telephony & Network' },
   { key: 'security',       labelKey: 'settings.home.cat.security',      fallback: 'Security' },
   { key: 'recording',      labelKey: 'settings.home.cat.recording',     fallback: 'Recording & Compliance' },
@@ -63,6 +66,9 @@ const SECTION_META: {
   descKey: string; descFallback: string;
   adminOnly?: boolean;
 }[] = [
+  { tab: 'branding', cat: 'general', Icon: Palette, adminOnly: true,
+    titleKey: 'settings.home.title.branding', titleFallback: 'Branding',
+    descKey: 'settings.home.desc.branding', descFallback: 'Product name, tagline, logo and brand color shown across the app.' },
   { tab: 'sip-tls', cat: 'telephony', Icon: ShieldCheck,
     titleKey: 'settings.sipTls.tab', titleFallback: 'SIP TLS',
     descKey: 'settings.home.desc.sipTls', descFallback: 'Encrypted SIP on port 5061 for traditional softphones.' },
@@ -110,6 +116,7 @@ export function SettingsPanel() {
   // Admins and supervisors both reach Settings; the API-key and push-key
   // surfaces are admin-only on the backend, so they are gated here too.
   const isAdmin = getUser()?.role === 'admin';
+  const { branding } = useBranding();
   const [homeSearch, setHomeSearch] = useState('');
 
   // ── Home-grid summaries. Each section owns its full data; the home card only
@@ -268,6 +275,10 @@ export function SettingsPanel() {
 
   const statusFor = (tab: SettingsTab): CardStatus => {
     switch (tab) {
+      case 'branding':
+        return branding.name || branding.tagline || branding.color || branding.logo_url
+          ? on(branding.name || t('settings.home.status.brandCustom', 'Custom'))
+          : off(t('settings.home.status.brandDefault', 'Default'));
       case 'sip-tls':
         if (sipTlsEnabled === null) return unknown;
         return sipTlsEnabled
@@ -422,6 +433,11 @@ export function SettingsPanel() {
             );
           })}
         </div>
+      )}
+
+      {/* ── Branding (admin only): name, tagline, logo, colour ── */}
+      {sectionCard && activeTab === 'branding' && (
+        isAdmin ? <BrandingSettings card={sectionCard} /> : adminOnlyCard
       )}
 
       {/* ── Integrations: CRM push + contact lookup ── */}

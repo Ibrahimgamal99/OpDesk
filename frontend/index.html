@@ -22,6 +22,25 @@
           document.documentElement.dataset.theme = 'dark';
         }
       })();
+      // Apply the last branding seen (src/lib/branding.ts writes this cache) before first
+      // paint: brand colour, tab title and tab icon. The app re-checks it on load.
+      (function () {
+        try {
+          var brand = JSON.parse(localStorage.getItem('opdesk:brand') || 'null');
+          if (!brand) return;
+          if (brand.css) {
+            var style = document.createElement('style');
+            style.id = 'brand-vars';
+            style.textContent = brand.css;
+            document.head.appendChild(style);
+          }
+          if (brand.title) document.title = brand.title;
+          if (brand.icon) {
+            var link = document.querySelector('link[rel="icon"]');
+            if (link) { link.removeAttribute('type'); link.href = brand.icon; }
+          }
+        } catch (e) { /* unreadable cache: defaults */ }
+      })();
     </script>
   </head>
   <body>

@@ -13,6 +13,8 @@ import type { LucideIcon } from 'lucide-react';
  */
 export interface CardProps {
   icon?: LucideIcon;
+  /** Replaces `icon` with any node (an image logo), drawn bare instead of in the tinted tile. */
+  iconNode?: React.ReactNode;
   title?: React.ReactNode;
   description?: React.ReactNode;
   /** Header trailing slot: a status Badge, a Toggle, secondary buttons. */
@@ -27,14 +29,16 @@ export interface CardProps {
 }
 
 export function Card({
-  icon: Icon, title, description, actions, footer, flush, className, bodyClassName, children,
+  icon: Icon, iconNode, title, description, actions, footer, flush, className, bodyClassName, children,
 }: CardProps) {
-  const hasHeader = Icon || title || description || actions;
+  const hasHeader = Icon || iconNode || title || description || actions;
   return (
     <div className={`ui-card${className ? ` ${className}` : ''}`}>
       {hasHeader && (
         <div className="ui-card-header">
-          {Icon && <span className="ui-card-icon"><Icon size={16} aria-hidden /></span>}
+          {iconNode
+            ? <span className="ui-card-icon ui-card-icon--bare">{iconNode}</span>
+            : Icon && <span className="ui-card-icon"><Icon size={16} aria-hidden /></span>}
           <div className="ui-card-heading">
             {title && <div className="ui-card-title">{title}</div>}
             {description && <div className="ui-card-desc">{description}</div>}

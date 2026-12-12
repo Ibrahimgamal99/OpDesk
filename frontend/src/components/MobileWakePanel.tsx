@@ -327,7 +327,7 @@ export function MobileWakePanel({ card, onLoaded }: MobileWakePanelProps) {
       {tab === 'wake-settings' && (
         <div id="tabpanel-wake-settings" role="tabpanel" aria-labelledby="tab-wake-settings">
           <p className="u-text-sm u-fg-secondary u-mb-3">
-            {t('mobileWake.description', 'Wake a closed mobile softphone for incoming calls (RFC 8599). The phone puts its push token in its SIP REGISTER; OpDesk pushes it, holds the call until it re-registers, then lets it ring.')}{' '}
+            {t('mobileWake.description', 'Wake a closed mobile softphone for incoming calls (RFC 8599). The phone puts its push token in its SIP REGISTER; {{brand}} pushes it, holds the call until it re-registers, then lets it ring.')}{' '}
             <a href={MEDUT_REPO_URL} target="_blank" rel="noopener noreferrer" className="u-fg-accent u-inline-row u-gap-1">
               {t('mobileWake.recommended', 'Recommended app: Medut Softphone')} <ExternalLink size={12} />
             </a>

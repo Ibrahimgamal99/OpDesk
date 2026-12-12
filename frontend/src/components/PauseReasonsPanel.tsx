@@ -179,7 +179,7 @@ export function PauseReasonsPanel({ card, onCountChange }: PauseReasonsPanelProp
                 <span className="agent-bar-dot pr-code-dot" style={{ '--dot-color': r.color || 'var(--text-muted)' } as React.CSSProperties} />
                 <span dir="ltr">{r.code}</span>
                 {truthy(r.is_system) && (
-                  <Badge className="u-ms-1h" title={t('notReady.systemHint', 'Used by OpDesk itself; it cannot be edited or deleted.')}>
+                  <Badge className="u-ms-1h" title={t('notReady.systemHint', 'Used by {{brand}} itself; it cannot be edited or deleted.')}>
                     {t('notReady.system', 'System')}
                   </Badge>
                 )}

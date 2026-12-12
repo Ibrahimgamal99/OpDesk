@@ -52,7 +52,7 @@ export function ProfilePanel() {
           <Card
             icon={Globe}
             title={t('language.select')}
-            description={t('profile.languageDesc', 'The language OpDesk is shown in on this browser.')}
+            description={t('profile.languageDesc', 'The language {{brand}} is shown in on this browser.')}
           >
             <Dropdown
               size="md"
@@ -67,7 +67,7 @@ export function ProfilePanel() {
           <Card
             icon={KeyRound}
             title={t('common.changePassword', 'Change password')}
-            description={t('profile.passwordDesc', 'The password you sign in to OpDesk with.')}
+            description={t('profile.passwordDesc', 'The password you sign in to {{brand}} with.')}
           >
             <PasswordForm sip={false} />
           </Card>
