@@ -1303,6 +1303,21 @@ export class AMIExtensionsMonitor {
    * not proof of another call (an entry can carry its own call's premature per-channel
    * Linkedid), so that case still counts as this call.
    */
+  /**
+   * `ch`, a phone of `ext` that just hung up, was the extension's last phone on the call whose
+   * entry sits on a non-phone leg (Local/<ext>@...) of that same call.
+   */
+  private phoneLeftLocalCall(ext: string, ch: string, info: CallInfo, linkedid: string): boolean {
+    if (info['ended'] || !linkedid || info['linkedid'] !== linkedid) return false;
+    const isPhone = (c: string) => RE_DEVICE_CHANNEL.test(c) && extFromChannel(c) === ext;
+    const entryCh = pyStr(info['channel'] ?? '');
+    if (!isPhone(ch) || !entryCh || entryCh === ch || isPhone(entryCh)) return false;
+    for (const c of this.ch2ext.keys()) {
+      if (c !== ch && isPhone(c) && this.ch2linkedid.get(c) === linkedid) return false;
+    }
+    return true;
+  }
+
   private isOtherLiveCall(info: CallInfo, linkedid: string, trackedLinkedid: string): boolean {
     const own = pyStr(info['linkedid'] ?? '');
     if (!own || own === linkedid || own === trackedLinkedid) return false;
@@ -2102,6 +2117,20 @@ export class AMIExtensionsMonitor {
         }
       } else if (extInfo && truthyObj(extInfo) && (extInfo['destchannel'] ?? null) === ch) {
         delete extInfo['destchannel'];
+      } else if (extInfo && truthyObj(extInfo) && !isFinalHangup && this.phoneLeftLocalCall(ext, ch, extInfo, linkedid)) {
+        // The entry follows the call's Local leg (a queue, ring group or originated call), and
+        // the extension's phone just left that call: a Redirect sent the caller elsewhere (it
+        // raises no transfer event, so no resync follows). The call goes on without this
+        // extension; its entry ends now, kept for the final hangup's push, instead of riding
+        // the Local leg for as long as the caller talks to someone else.
+        log.info(`📴 ${ext}: its phone ${ch} left call ${linkedid}, still up on ${pyStr(extInfo['channel'])} - the extension's part ends`);
+        if (held) {
+          held['ended'] = true;
+          held['state'] = 'Down';
+          this.parkEndedCall(ext, held);
+        } else {
+          this.endActiveCall(ext, extInfo, false);
+        }
       } else if (extInfo && truthyObj(extInfo) && this.isOtherLiveCall(extInfo, linkedid, trackedLinkedid)) {
         // The entry is another call's, still in progress: a second call rang in and took it over
         // while this one was talking. Its CRM data, missed-call verdict and live row are that
