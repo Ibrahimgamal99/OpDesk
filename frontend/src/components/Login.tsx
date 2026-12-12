@@ -1,8 +1,10 @@
 import { useState, FormEvent } from 'react';
-import { Radio, LogIn, Loader2 } from 'lucide-react';
+import { LogIn, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { setToken, setUser } from '../auth';
 import { messageFrom } from '../lib/api';
+import { useBranding } from '../contexts/BrandingContext';
+import { BrandMark } from './BrandMark';
 import { Alert, Card, FormField, FormRow } from './ui';
 
 type Props = {
@@ -11,6 +13,7 @@ type Props = {
 
 export function Login({ onSuccess }: Props) {
   const { t } = useTranslation();
+  const brand = useBranding();
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -53,9 +56,9 @@ export function Login({ onSuccess }: Props) {
     <div className="login-page">
       <Card
         className="login-panel"
-        icon={Radio}
-        title={t('app.title')}
-        description={t('login.subtitle')}
+        iconNode={<BrandMark className="login-logo" />}
+        title={brand.name}
+        description={brand.branding.tagline || t('login.subtitle')}
       >
         <form onSubmit={handleSubmit} noValidate>
           <FormRow single>

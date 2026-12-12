@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { Login } from './components/Login'
+import { BrandingProvider } from './contexts/BrandingContext'
 import { getToken, removeToken } from './auth'
 import { rlog } from './lib/remoteLog'
 import './i18n'
@@ -53,7 +54,9 @@ if ('serviceWorker' in navigator) {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <BrowserRouter>
-    <Root />
+    <BrandingProvider>
+      <Root />
+    </BrandingProvider>
   </BrowserRouter>
 )
 

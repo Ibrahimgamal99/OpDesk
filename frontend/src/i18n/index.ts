@@ -7,6 +7,7 @@ import es from './locales/es/translation.json';
 import pt from './locales/pt/translation.json';
 import uk from './locales/uk/translation.json';
 import fa from './locales/fa/translation.json';
+import { cachedBranding, displayName } from '../lib/branding';
 
 const SUPPORTED_LANGUAGES = ['en', 'ar', 'es', 'pt', 'uk', 'fa'] as const;
 const storedLang = localStorage.getItem('opdesk-lang');
@@ -29,6 +30,9 @@ i18n
     fallbackLng: 'en',
     interpolation: {
       escapeValue: false,
+      // {{brand}} in any string is the product name (Settings -> Branding);
+      // BrandingProvider keeps it current.
+      defaultVariables: { brand: displayName(cachedBranding()) },
     },
   });
 

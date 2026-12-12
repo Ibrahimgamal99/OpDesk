@@ -44,3 +44,124 @@
   padding: var(--space-3);
   border-block-start: 1px solid var(--border-subtle);
 }
+
+/* ─── Settings → Branding ─────────────────────────────────────────────
+   The preview box carries the draft accent tokens inline, so everything
+   inside it (the logo tile, the primary button, the link) shows the colour
+   before it is saved, and nothing outside it changes. */
+.brand-preview {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-primary);
+}
+
+.brand-preview-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2h);
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-secondary);
+  border-block-end: 1px solid var(--border);
+}
+
+.brand-preview-body {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.brand-preview-link {
+  color: var(--accent-primary);
+  font-weight: var(--weight-medium);
+}
+
+.brand-logo-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.brand-logo-tile {
+  inline-size: 64px;
+  block-size: 64px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-accent);
+  color: var(--accent-primary);
+  background: rgb(var(--accent-primary-rgb) / 0.1);
+}
+
+.brand-logo-tile.brand-mark-img {
+  padding: var(--space-1);
+  border-style: solid;
+  background: var(--bg-secondary);
+}
+
+.brand-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+
+.brand-swatch {
+  inline-size: 32px;
+  block-size: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid transparent;
+  border-radius: var(--radius-round);
+  background: var(--swatch);
+  color: var(--swatch-on, var(--text-on-accent));
+  cursor: pointer;
+  transition: transform var(--transition-fast), border-color var(--transition-fast);
+}
+
+.brand-swatch:hover { transform: scale(1.08); }
+.brand-swatch[aria-pressed="true"] { border-color: var(--text-primary); }
+
+.brand-swatch:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* "Default": not a colour but "no brand colour", so a neutral chip with a reset mark. (The
+   theme's own accent cannot show it: once a brand is set, that token IS the brand.) */
+.brand-swatch--default {
+  border-color: var(--border-accent);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+.brand-color-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-inline-size: 260px;
+}
+
+/* Outranks .form-input and .up-form-group .form-input (full width): the picker is a square
+   beside the hex field. */
+.brand-color-row .form-input.brand-color-input {
+  inline-size: var(--control-h);
+  block-size: var(--control-h);
+  flex: none;
+  padding: var(--space-1);
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .brand-swatch { inline-size: var(--touch-target); block-size: var(--touch-target); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-swatch { transition: none; }
+  .brand-swatch:hover { transform: none; }
+}

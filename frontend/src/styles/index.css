@@ -144,6 +144,15 @@ html[lang='ar'] body * {
   font-size: var(--text-base);
 }
 
+/* An uploaded logo (Settings -> Branding) stands in for a default tile: the image as it
+   is, scaled to fit, with no accent fill behind it. */
+.brand-mark-img {
+  display: block;
+  object-fit: contain;
+}
+
+.header-logo.brand-mark-img { background: none; }
+
 .header-title {
   font-size: var(--text-lg);
   font-weight: var(--weight-bold);
@@ -5482,6 +5491,7 @@ select.form-input option:checked {
   display: flex; align-items: center; justify-content: center;
   background: rgb(var(--accent-primary-rgb) / 0.1); color: var(--accent-primary);
 }
+.ui-card-icon--bare { width: auto; height: auto; background: none; }
 .ui-card-heading { flex: 1; min-width: 0; }
 .ui-card-title { font-size: var(--text-base); font-weight: var(--weight-semibold); color: var(--text-primary); }
 .ui-card-desc { font-size: var(--text-md); color: var(--text-muted); margin-top: 2px; }
@@ -7371,6 +7381,12 @@ select.form-input option:checked {
 
 /* ── Login / softphone (shared DNA) ─────────────────────────────────── */
 .login-panel { width: 100%; max-width: 400px; box-shadow: var(--shadow-xl); }
+.login-logo {
+  width: 40px; height: 40px; border-radius: var(--radius-smd);
+  display: flex; align-items: center; justify-content: center;
+  background: rgb(var(--accent-primary-rgb) / 0.1); color: var(--accent-primary);
+}
+.login-logo.brand-mark-img { background: none; }
 .softphone-lead-details {
   width: 100%; margin-block: var(--space-2) var(--space-1); padding: var(--space-3);
   background: var(--bg-secondary); border-radius: var(--radius-md); text-align: start;

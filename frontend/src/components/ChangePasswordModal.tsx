@@ -98,7 +98,7 @@ export function PasswordForm({ sip, onSipChanged, onShowQr }: { sip: boolean; on
       )}
       <FormRow single>
         <FormField
-          label={t('account.current', 'Current OpDesk password')}
+          label={t('account.current', 'Current {{brand}} password')}
           htmlFor={`${idp}-current`}
           hint={sip ? t('account.currentSipHint', 'Your sign-in password, to confirm it is you.') : undefined}
           required

@@ -709,7 +709,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
               <FormField
                 label={editingUser ? t('users.newPassword') : t('fields.password')}
                 htmlFor="up-user-password"
-                hint={t('users.loginPasswordHint', 'For signing in to OpDesk only. It does not change the SIP password.')}
+                hint={t('users.loginPasswordHint', 'For signing in to {{brand}} only. It does not change the SIP password.')}
                 required={!editingUser}
               >
                 <div className="u-row u-gap-2">
@@ -808,7 +808,7 @@ export function UsersPanel(props: UsersPanelProps = {}) {
                 <Toggle
                   checked={form.useSipPassword}
                   onChange={useSipPassword => setForm(f => ({ ...f, useSipPassword }))}
-                  label={t('users.useSipPasswordLabel', 'Sign in to OpDesk with the SIP password')}
+                  label={t('users.useSipPasswordLabel', 'Sign in to {{brand}} with the SIP password')}
                   description={t('users.useSipPasswordHint', 'Off by default: the sign-in password and the SIP password are separate. On, the sign-in password is set to the SIP password when you save (the new one above, else the current one). Later SIP password changes do not change it again.')}
                   icon={<KeyRound size={14} />}
                 />

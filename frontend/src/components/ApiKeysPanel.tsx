@@ -375,7 +375,7 @@ export function ApiKeysPanel({ card, onCountChange }: ApiKeysPanelProps) {
               size="sm"
               icon={KeyRound}
               title={t('settings.apiKeys.emptyTitle', 'No API keys yet')}
-              description={t('settings.apiKeys.emptyHintIntegrate', 'Add one to integrate with OpDesk.')}
+              description={t('settings.apiKeys.emptyHintIntegrate', 'Add one to integrate with {{brand}}.')}
               action={createButton}
             />
           }

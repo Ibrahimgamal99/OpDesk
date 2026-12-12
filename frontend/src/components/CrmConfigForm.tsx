@@ -598,7 +598,7 @@ export function CrmSettings({ card, onLoaded }: CrmSettingsProps) {
               {tab === 'connection' && (
                 <div id="tabpanel-connection" role="tabpanel" aria-labelledby="tab-connection">
                   <p className="u-text-sm u-fg-secondary u-mb-2">
-                    {t('settings.crm.connectionSub', 'Where OpDesk reaches your CRM and how it authenticates.')}
+                    {t('settings.crm.connectionSub', 'Where {{brand}} reaches your CRM and how it authenticates.')}
                   </p>
                   <FormRow single>
                     <FormField label={t('settings.crm.serverUrl')} htmlFor="crm-server-url" required>

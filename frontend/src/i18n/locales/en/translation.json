@@ -616,13 +616,13 @@
     "noMatches": "No users match \"{{query}}\"",
     "deleteTitle": "Delete user?",
     "searchExtension": "Search extension…",
-    "loginPasswordHint": "For signing in to OpDesk only. It does not change the SIP password.",
+    "loginPasswordHint": "For signing in to {{brand}} only. It does not change the SIP password.",
     "sipPassword": "New SIP password",
     "sipPasswordHint": "What phones and softphones register with. Leave blank to keep the current one. Changing it signs out every phone on the extension.",
     "sipPasswordRule": "The SIP password needs 8 to 64 characters, with letters and digits, and no spaces or quotes.",
     "sipSaveFailed": "User saved, but changing the SIP password failed.",
     "usesSipPassword": "Same as the SIP password",
-    "useSipPasswordLabel": "Sign in to OpDesk with the SIP password",
+    "useSipPasswordLabel": "Sign in to {{brand}} with the SIP password",
     "useSipPasswordHint": "Off by default: the sign-in password and the SIP password are separate. On, the sign-in password is set to the SIP password when you save (the new one above, else the current one). Later SIP password changes do not change it again.",
     "sipPasswordUnreadable": "Could not read the extension's SIP password. Type a sign-in password, or set a new SIP password.",
     "sipPasswordTooShort": "The SIP password is shorter than 8 characters, too short to sign in with. Set a new SIP password, or type a sign-in password.",
@@ -811,7 +811,7 @@
         "uniqueid": "Unique ID"
       },
       "connection": "Connection",
-      "connectionSub": "Where OpDesk reaches your CRM and how it authenticates.",
+      "connectionSub": "Where {{brand}} reaches your CRM and how it authenticates.",
       "stored": "stored",
       "verifySSLDesc": "Turn off only for a CRM using a self-signed certificate.",
       "blockPrivate": "Block private / LAN addresses (strict SSRF)",
@@ -994,7 +994,7 @@
       "createdTitle": "API key created",
       "disable": "Disable",
       "editTitle": "Edit API key",
-      "emptyHintIntegrate": "Add one to integrate with OpDesk.",
+      "emptyHintIntegrate": "Add one to integrate with {{brand}}.",
       "emptyTitle": "No API keys yet",
       "enable": "Enable",
       "expires": "Expires",
@@ -1052,7 +1052,8 @@
         "telephony": "Telephony & network",
         "recording": "Recording & compliance",
         "access": "Integrations & access",
-        "security": "Security"
+        "security": "Security",
+        "general": "General"
       },
       "desc": {
         "analytics": "SLA target, FCR window and short-abandon threshold.",
@@ -1064,7 +1065,8 @@
         "codecs": "The codecs every extension offers, in order of preference.",
         "recordingPolicy": "Record calls by direction and extension; where the files live and how long they are kept.",
         "notReadyCodes": "Not-Ready reasons, the wrap-up ceiling and the daily shift reset.",
-        "firewall": "Allow only chosen countries (GeoIP) and ban addresses that keep failing to sign in (fail2ban)."
+        "firewall": "Allow only chosen countries (GeoIP) and ban addresses that keep failing to sign in (fail2ban).",
+        "branding": "Product name, tagline, logo and brand color shown across the app."
       },
       "noMatches": "No settings match your search.",
       "searchPlaceholder": "Search settings…",
@@ -1077,14 +1079,17 @@
         "sla": "SLA target {{n}}s",
         "wakeHold": "{{n}}s hold",
         "geoip": "GeoIP · {{list}}",
-        "geoipOff": "GeoIP off"
+        "geoipOff": "GeoIP off",
+        "brandCustom": "Custom",
+        "brandDefault": "Default"
       },
       "title": {
         "apiKeys": "API keys",
         "mobileWake": "Mobile wake",
         "codecs": "Audio Codecs",
         "recording": "Call recording",
-        "firewall": "Firewall"
+        "firewall": "Firewall",
+        "branding": "Branding"
       }
     },
     "mobileWake": {
@@ -1170,7 +1175,7 @@
       "vadFiles": "Voice activity files",
       "vadDelete": "Delete per-speaker files after analysis",
       "vadDeleteDesc": "The -sp1/-sp2 legs are only needed briefly to compute voice activity; on by default.",
-      "hookConflict": "Recording is switched on, but OpDesk is not the one recording: {{files}} already defines the PBX predial hooks (another call recorder is installed). The direction and extension switches below have no effect until that recorder is turned off."
+      "hookConflict": "Recording is switched on, but {{brand}} is not the one recording: {{files}} already defines the PBX predial hooks (another call recorder is installed). The direction and extension switches below have no effect until that recorder is turned off."
     },
     "webhooks": {
       "metaDirections": "{{method}} · {{active}}/{{total}} directions"
@@ -1199,6 +1204,48 @@
       "wrapUpModeUnlimited": "Until the agent finishes",
       "wrapUpLimitHelp": "Longest an agent stays in wrap-up before returning to Ready ({{min}}–{{max}} s).",
       "wrapUpDisabledSaved": "Wrap-up turned off: agents go straight to Ready after every call."
+    },
+    "branding": {
+      "preview": "Preview",
+      "previewButton": "Primary action",
+      "previewLink": "Link and selected text",
+      "identity": "Name and tagline",
+      "name": "Product name",
+      "nameHint": "Shown in the header, on the sign-in page, in the browser tab and in sentences across the app. Empty uses {{def}}.",
+      "tagline": "Tagline",
+      "taglineHint": "The line under the name, the same in every language. Empty keeps the translated default.",
+      "logo": "Logo",
+      "uploadLogo": "Upload logo",
+      "replaceLogo": "Replace logo",
+      "removeLogo": "Remove",
+      "logoHint": "A square image: PNG, JPEG, WebP or SVG. Images are scaled to 256 × 256. Also used as the browser tab icon.",
+      "logoBadType": "Choose a PNG, JPEG, WebP or SVG image.",
+      "logoTooLarge": "This image is too large even after scaling. Try a simpler image or an SVG under 45 KB.",
+      "logoBadImage": "This file could not be read as an image.",
+      "color": "Brand color",
+      "colorDefault": "Default",
+      "customColor": "Custom color",
+      "colorAdjusted": "This color is made slightly lighter or darker in one of the themes so text on it stays readable.",
+      "save": "Save changes",
+      "saving": "Saving…",
+      "saved": "Branding saved. Everyone sees it the next time a page loads.",
+      "saveFailed": "Could not save the branding.",
+      "reset": "Reset to defaults",
+      "resetTitle": "Reset branding?",
+      "resetMessage": "The name, tagline, logo and color go back to the defaults for everyone.",
+      "resetDone": "Branding reset to the defaults.",
+      "preset": {
+        "blue": "Blue",
+        "teal": "Teal",
+        "green": "Green",
+        "indigo": "Indigo",
+        "purple": "Purple",
+        "rose": "Rose",
+        "orange": "Orange",
+        "slate": "Slate"
+      },
+      "hexCode": "Hex code",
+      "pickColor": "Pick a color"
     }
   },
   "time": {
@@ -2025,7 +2072,7 @@
     "order": "Sort order",
     "productiveHint": "Counts as paid work (e.g. Meeting, Training) rather than a break in adherence.",
     "activeHint": "Inactive codes are hidden from the agent picker.",
-    "systemHint": "Used by OpDesk itself; it cannot be edited or deleted.",
+    "systemHint": "Used by {{brand}} itself; it cannot be edited or deleted.",
     "reservedCode": "Codes starting with __ are reserved for the system.",
     "window": "Break window",
     "windowMinutes": "{{count}} min",
@@ -2111,7 +2158,7 @@
     "upload": "Upload",
     "keepExisting": "Keep existing",
     "title": "Mobile wake",
-    "description": "Wake a closed mobile softphone for incoming calls (RFC 8599). The phone puts its push token in its SIP REGISTER; OpDesk pushes it, holds the call until it re-registers, then lets it ring.",
+    "description": "Wake a closed mobile softphone for incoming calls (RFC 8599). The phone puts its push token in its SIP REGISTER; {{brand}} pushes it, holds the call until it re-registers, then lets it ring.",
     "recommended": "Recommended app: Medut Softphone",
     "general": "Mobile wake",
     "enabledHint": "Before an extension with a push binding is dialed, push it and hold the call while the app wakes up.",
@@ -2154,7 +2201,7 @@
     "sipPassword": "Change SIP password",
     "showNewQr": "Show the new mobile QR",
     "sipNote": "Every phone and softphone on your extension signs out and has to sign in again with the new password (scan the new QR).",
-    "current": "Current OpDesk password",
+    "current": "Current {{brand}} password",
     "currentSipHint": "Your sign-in password, to confirm it is you.",
     "newSip": "New SIP password",
     "new": "New password",
@@ -2169,8 +2216,8 @@
   "profile": {
     "title": "My profile",
     "accountDesc": "Your sign-in details.",
-    "languageDesc": "The language OpDesk is shown in on this browser.",
-    "passwordDesc": "The password you sign in to OpDesk with.",
+    "languageDesc": "The language {{brand}} is shown in on this browser.",
+    "passwordDesc": "The password you sign in to {{brand}} with.",
     "sipDesc": "The password your phones and softphones register with.",
     "qrDesc": "Scan with Medut Softphone to add your extension."
   },
@@ -2406,7 +2453,7 @@
       "noData": "No country data yet: use Update data",
       "you": "You: {{ip}}",
       "missingTool": "{{tool}} is not installed on this server; GeoIP filtering cannot be applied.",
-      "conflicts": "Also running: {{list}}. It may reset the rules; OpDesk re-checks them every 5 minutes.",
+      "conflicts": "Also running: {{list}}. It may reset the rules; {{brand}} re-checks them every 5 minutes.",
       "title": "Country allow-list",
       "description": "Only the countries below can open new connections to this server, on every port (SIP, RTP, web, SSH). Replies to connections the server makes, LAN addresses and the trusted list always get through.",
       "enable": "Filter by country",
@@ -2433,7 +2480,7 @@
       "bannedAt": "Banned",
       "until": "Until",
       "unban": "Unban",
-      "opdeskLogins": "OpDesk logins",
+      "opdeskLogins": "{{brand}} logins",
       "maxretry": "Max retries",
       "findtime": "Window",
       "bantime": "Ban time",
@@ -2448,7 +2495,7 @@
       "banIp": "Ban an address",
       "ban": "Ban",
       "jails": "Jails",
-      "jailsHint": "An address that fails \"Max retries\" times within \"Window\" is banned on every port for \"Ban time\". The opdesk jail watches failed OpDesk sign-ins and rejected API keys.",
+      "jailsHint": "An address that fails \"Max retries\" times within \"Window\" is banned on every port for \"Ban time\". The opdesk jail watches failed {{brand}} sign-ins and rejected API keys.",
       "editTitle": "Jail: {{jail}}",
       "maxretryHint": "Failures before a ban. 1 to 1000.",
       "findtimeSecs": "Window (seconds)",
@@ -2475,7 +2522,7 @@
       "time": "Time",
       "event": "Event",
       "detail": "Jail / user",
-      "description": "Failed OpDesk sign-ins and rejected API keys, and what fail2ban detected, banned and unbanned. Newest first.",
+      "description": "Failed {{brand}} sign-ins and rejected API keys, and what fail2ban detected, banned and unbanned. Newest first.",
       "empty": "No security events yet.",
       "files": "Files on the server:"
     }

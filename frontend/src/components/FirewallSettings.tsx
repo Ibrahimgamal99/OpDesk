@@ -337,7 +337,7 @@ export function FirewallSettings({ card, onStatus }: FirewallSettingsProps) {
       cell: j => (
         <span className="u-inline-row u-gap-2">
           <code className="u-mono">{j.name}</code>
-          {j.name === 'opdesk' && <Badge tone="info">{t('firewall.f2b.opdeskLogins', 'OpDesk logins')}</Badge>}
+          {j.name === 'opdesk' && <Badge tone="info">{t('firewall.f2b.opdeskLogins', '{{brand}} logins')}</Badge>}
         </span>
       ),
     },
@@ -469,7 +469,7 @@ export function FirewallSettings({ card, onStatus }: FirewallSettingsProps) {
           {geo.conflicts.length > 0 && (
             <Alert tone="warning" className="u-mb-3">
               {t('firewall.geoip.conflicts', {
-                defaultValue: 'Also running: {{list}}. It may reset the rules; OpDesk re-checks them every 5 minutes.',
+                defaultValue: 'Also running: {{list}}. It may reset the rules; {{brand}} re-checks them every 5 minutes.',
                 list: geo.conflicts.join(', '),
               })}
             </Alert>
@@ -565,7 +565,7 @@ export function FirewallSettings({ card, onStatus }: FirewallSettingsProps) {
 
               <FormSection title={t('firewall.f2b.jails', 'Jails')}>
                 <p className="u-text-sm u-fg-secondary u-mb-3">
-                  {t('firewall.f2b.jailsHint', 'An address that fails "Max retries" times within "Window" is banned on every port for "Ban time". The opdesk jail watches failed OpDesk sign-ins and rejected API keys.')}
+                  {t('firewall.f2b.jailsHint', 'An address that fails "Max retries" times within "Window" is banned on every port for "Ban time". The opdesk jail watches failed {{brand}} sign-ins and rejected API keys.')}
                 </p>
                 <Table columns={jailColumns} rows={f2b.jails} rowKey={j => j.name} density="compact" framed />
               </FormSection>
@@ -581,7 +581,7 @@ export function FirewallSettings({ card, onStatus }: FirewallSettingsProps) {
           {logs && (
             <>
               <p className="u-text-sm u-fg-secondary u-mb-3">
-                {t('firewall.logs.description', 'Failed OpDesk sign-ins and rejected API keys, and what fail2ban detected, banned and unbanned. Newest first.')}
+                {t('firewall.logs.description', 'Failed {{brand}} sign-ins and rejected API keys, and what fail2ban detected, banned and unbanned. Newest first.')}
               </p>
               <Table
                 columns={logColumns}

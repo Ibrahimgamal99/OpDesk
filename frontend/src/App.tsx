@@ -8,6 +8,8 @@ import { useWebPhone } from './hooks/useWebPhone';
 import { WebPhoneProvider } from './contexts/WebPhoneContext';
 import { AgentPresenceProvider } from './contexts/AgentPresenceContext';
 import { CallOutcomeProvider, type CallOutcome } from './contexts/CallOutcomeContext';
+import { useBranding } from './contexts/BrandingContext';
+import { BrandMark } from './components/BrandMark';
 import { getToken, setUser, getUser, fetchWithAuth, type User as AuthUser } from './auth';
 import { rlog } from './lib/remoteLog';
 import { subscribeWebPush } from './lib/webPush';
@@ -32,7 +34,6 @@ import {
   PhoneCall,
   User,
   Users,
-  Radio,
   LayoutDashboard,
   Wifi,
   WifiOff,
@@ -138,6 +139,7 @@ interface NavGroup { key: string; label: string; items: NavItem[] }
 
 function App({ onLogout }: AppProps) {
   const { t } = useTranslation();
+  const brand = useBranding();
   const token = getToken();
   const webPhone = useWebPhone();
   const { connect, disconnect, canConnect, isConnected, configLoading, incomingCall, hasActiveCall } = webPhone;
@@ -728,10 +730,10 @@ function App({ onLogout }: AppProps) {
           >
             {mobileNavOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
-          <div className="header-logo"><Radio size={16} /></div>
+          <BrandMark className="header-logo" />
           <div>
-            <h1 className="header-title">{t('app.title')}</h1>
-            <p className="header-subtitle">{t('app.subtitle')}</p>
+            <h1 className="header-title">{brand.name}</h1>
+            <p className="header-subtitle">{brand.branding.tagline || t('app.subtitle')}</p>
           </div>
         </div>
 

@@ -616,13 +616,13 @@
     "noMatches": "Nenhum utilizador corresponde a \"{{query}}\"",
     "deleteTitle": "Excluir usuário?",
     "searchExtension": "Pesquisar ramal…",
-    "loginPasswordHint": "Apenas para entrar no OpDesk. Não altera a senha SIP.",
+    "loginPasswordHint": "Apenas para entrar no {{brand}}. Não altera a senha SIP.",
     "sipPassword": "Nova senha SIP",
     "sipPasswordHint": "Com a qual os telefones e softphones se registram. Deixe em branco para manter a atual. Alterá-la desconecta todos os telefones do ramal.",
     "sipPasswordRule": "A senha SIP precisa de 8 a 64 caracteres, com letras e dígitos, sem espaços nem aspas.",
     "sipSaveFailed": "Usuário salvo, mas a alteração da senha SIP falhou.",
     "usesSipPassword": "Igual à senha SIP",
-    "useSipPasswordLabel": "Entrar no OpDesk com a senha SIP",
+    "useSipPasswordLabel": "Entrar no {{brand}} com a senha SIP",
     "useSipPasswordHint": "Desativado por padrão: a senha de acesso e a senha SIP são separadas. Ativado, a senha de acesso passa a ser a senha SIP ao salvar (a nova acima, ou senão a atual). Alterações posteriores da senha SIP não a alteram de novo.",
     "sipPasswordUnreadable": "Não foi possível ler a senha SIP do ramal. Digite uma senha de acesso ou defina uma nova senha SIP.",
     "sipPasswordTooShort": "A senha SIP tem menos de 8 caracteres, curta demais para entrar. Defina uma nova senha SIP ou digite uma senha de acesso.",
@@ -811,7 +811,7 @@
         "uniqueid": "ID único"
       },
       "connection": "Conexão",
-      "connectionSub": "Onde o OpDesk acessa seu CRM e como ele se autentica.",
+      "connectionSub": "Onde o {{brand}} acessa seu CRM e como ele se autentica.",
       "stored": "salvo",
       "verifySSLDesc": "Desative apenas se o CRM usar um certificado autoassinado.",
       "blockPrivate": "Bloquear endereços privados / LAN (SSRF estrito)",
@@ -994,7 +994,7 @@
       "createdTitle": "Chave de API criada",
       "disable": "Desativar",
       "editTitle": "Editar chave de API",
-      "emptyHintIntegrate": "Adicione uma para integrar com o OpDesk.",
+      "emptyHintIntegrate": "Adicione uma para integrar com o {{brand}}.",
       "emptyTitle": "Ainda não há chaves de API",
       "enable": "Ativar",
       "expires": "Expira",
@@ -1052,7 +1052,8 @@
         "telephony": "Telefonia e rede",
         "recording": "Gravação e conformidade",
         "access": "Integrações e acesso",
-        "security": "Segurança"
+        "security": "Segurança",
+        "general": "Geral"
       },
       "desc": {
         "analytics": "Meta de SLA, janela de FCR e limite de abandono rápido.",
@@ -1064,7 +1065,8 @@
         "codecs": "Os codecs que cada ramal oferece, em ordem de preferência.",
         "recordingPolicy": "Grave chamadas por direção e ramal; onde os arquivos ficam e por quanto tempo são mantidos.",
         "notReadyCodes": "Motivos de Indisponível, o limite de pós-atendimento e a redefinição diária do turno.",
-        "firewall": "Permita apenas os países escolhidos (GeoIP) e bloqueie endereços que falham repetidamente ao entrar (fail2ban)."
+        "firewall": "Permita apenas os países escolhidos (GeoIP) e bloqueie endereços que falham repetidamente ao entrar (fail2ban).",
+        "branding": "Nome do produto, slogan, logotipo e cor da marca em todo o aplicativo."
       },
       "noMatches": "Nenhuma configuração corresponde à sua pesquisa.",
       "searchPlaceholder": "Pesquisar configurações…",
@@ -1077,14 +1079,17 @@
         "sla": "Meta de SLA {{n}}s",
         "wakeHold": "Espera de {{n}}s",
         "geoip": "GeoIP · {{list}}",
-        "geoipOff": "GeoIP desativado"
+        "geoipOff": "GeoIP desativado",
+        "brandCustom": "Personalizada",
+        "brandDefault": "Padrão"
       },
       "title": {
         "apiKeys": "Chaves de API",
         "mobileWake": "Despertar móvel",
         "codecs": "Codecs de áudio",
         "recording": "Gravação de chamadas",
-        "firewall": "Firewall"
+        "firewall": "Firewall",
+        "branding": "Marca"
       }
     },
     "mobileWake": {
@@ -1170,7 +1175,7 @@
       "vadFiles": "Arquivos de atividade de voz",
       "vadDelete": "Excluir os arquivos por interlocutor após a análise",
       "vadDeleteDesc": "As partes -sp1/-sp2 só são necessárias por pouco tempo para calcular a atividade de voz; ativado por padrão.",
-      "hookConflict": "A gravação está ligada, mas não é o OpDesk que está gravando: {{files}} já define os hooks predial do PBX (outro gravador de chamadas está instalado). Os controles de direção e ramal abaixo não têm efeito até que esse gravador seja desligado."
+      "hookConflict": "A gravação está ligada, mas não é o {{brand}} que está gravando: {{files}} já define os hooks predial do PBX (outro gravador de chamadas está instalado). Os controles de direção e ramal abaixo não têm efeito até que esse gravador seja desligado."
     },
     "webhooks": {
       "metaDirections": "{{method}} · {{active}}/{{total}} direções"
@@ -1199,6 +1204,48 @@
       "wrapUpModeUnlimited": "Até o agente concluir",
       "wrapUpLimitHelp": "Tempo máximo que um agente fica em pós-atendimento antes de voltar a Disponível ({{min}}–{{max}} s).",
       "wrapUpDisabledSaved": "Pós-atendimento desativado: os agentes voltam direto a Disponível após cada chamada."
+    },
+    "branding": {
+      "preview": "Pré-visualização",
+      "previewButton": "Ação principal",
+      "previewLink": "Link e texto selecionado",
+      "identity": "Nome e slogan",
+      "name": "Nome do produto",
+      "nameHint": "Exibido no cabeçalho, na página de login, na aba do navegador e em textos do aplicativo. Vazio usa {{def}}.",
+      "tagline": "Slogan",
+      "taglineHint": "A linha abaixo do nome, igual em todos os idiomas. Vazio mantém o texto traduzido padrão.",
+      "logo": "Logotipo",
+      "uploadLogo": "Enviar logotipo",
+      "replaceLogo": "Substituir logotipo",
+      "removeLogo": "Remover",
+      "logoHint": "Uma imagem quadrada: PNG, JPEG, WebP ou SVG. As imagens são redimensionadas para 256 × 256. Também usada como ícone da aba.",
+      "logoBadType": "Escolha uma imagem PNG, JPEG, WebP ou SVG.",
+      "logoTooLarge": "A imagem é grande demais mesmo após o redimensionamento. Tente uma imagem mais simples ou um SVG com menos de 45 KB.",
+      "logoBadImage": "Não foi possível ler este arquivo como imagem.",
+      "color": "Cor da marca",
+      "colorDefault": "Padrão",
+      "customColor": "Cor personalizada",
+      "colorAdjusted": "Esta cor fica um pouco mais clara ou escura em um dos temas para que o texto continue legível.",
+      "save": "Salvar alterações",
+      "saving": "Salvando…",
+      "saved": "Marca salva. Todos a verão na próxima vez que uma página carregar.",
+      "saveFailed": "Não foi possível salvar a marca.",
+      "reset": "Restaurar padrões",
+      "resetTitle": "Restaurar a marca?",
+      "resetMessage": "O nome, o slogan, o logotipo e a cor voltam ao padrão para todos.",
+      "resetDone": "Marca restaurada para o padrão.",
+      "preset": {
+        "blue": "Azul",
+        "teal": "Verde-azulado",
+        "green": "Verde",
+        "indigo": "Índigo",
+        "purple": "Roxo",
+        "rose": "Rosa",
+        "orange": "Laranja",
+        "slate": "Ardósia"
+      },
+      "hexCode": "Código hexadecimal",
+      "pickColor": "Escolher uma cor"
     }
   },
   "time": {
@@ -2026,7 +2073,7 @@
     "order": "Ordem",
     "productiveHint": "Conta como trabalho pago (ex.: Reunião, Treinamento) em vez de pausa na aderência.",
     "activeHint": "Códigos inativos ficam ocultos do seletor do agente.",
-    "systemHint": "Usado pelo próprio OpDesk; não pode ser editado nem excluído.",
+    "systemHint": "Usado pelo próprio {{brand}}; não pode ser editado nem excluído.",
     "reservedCode": "Códigos que começam com __ são reservados ao sistema.",
     "window": "Janela de pausa",
     "windowMinutes": "{{count}} min",
@@ -2112,7 +2159,7 @@
     "upload": "Enviar",
     "keepExisting": "Manter a atual",
     "title": "Despertar móvel",
-    "description": "Desperta um softphone móvel fechado para chamadas recebidas (RFC 8599). O telefone coloca seu token push no SIP REGISTER; o OpDesk envia o push, segura a chamada até ele se registrar de novo e então deixa tocar.",
+    "description": "Desperta um softphone móvel fechado para chamadas recebidas (RFC 8599). O telefone coloca seu token push no SIP REGISTER; o {{brand}} envia o push, segura a chamada até ele se registrar de novo e então deixa tocar.",
     "recommended": "App recomendado: Medut Softphone",
     "general": "Despertar móvel",
     "enabledHint": "Antes de discar para um ramal com vínculo push, envia o push e segura a chamada enquanto o app desperta.",
@@ -2155,7 +2202,7 @@
     "sipPassword": "Alterar senha SIP",
     "showNewQr": "Mostrar o novo QR do celular",
     "sipNote": "Todos os telefones e softphones do seu ramal saem e precisam entrar de novo com a nova senha (leia o novo QR).",
-    "current": "Senha atual do OpDesk",
+    "current": "Senha atual do {{brand}}",
     "currentSipHint": "Sua senha de login, para confirmar que é você.",
     "newSip": "Nova senha SIP",
     "new": "Nova senha",
@@ -2170,8 +2217,8 @@
   "profile": {
     "title": "Meu perfil",
     "accountDesc": "Seus dados de acesso.",
-    "languageDesc": "O idioma em que o OpDesk é exibido neste navegador.",
-    "passwordDesc": "A senha com que você entra no OpDesk.",
+    "languageDesc": "O idioma em que o {{brand}} é exibido neste navegador.",
+    "passwordDesc": "A senha com que você entra no {{brand}}.",
     "sipDesc": "A senha com que seus telefones e softphones se registram.",
     "qrDesc": "Escaneie com o Medut Softphone para adicionar seu ramal."
   },
@@ -2423,7 +2470,7 @@
       "noData": "Ainda não há dados de países: use Atualizar dados",
       "you": "Você: {{ip}}",
       "missingTool": "{{tool}} não está instalado neste servidor; o filtro GeoIP não pode ser aplicado.",
-      "conflicts": "Também em execução: {{list}}. Isso pode redefinir as regras; o OpDesk as verifica novamente a cada 5 minutos.",
+      "conflicts": "Também em execução: {{list}}. Isso pode redefinir as regras; o {{brand}} as verifica novamente a cada 5 minutos.",
       "title": "Lista de países permitidos",
       "description": "Somente os países abaixo podem abrir novas conexões com este servidor, em todas as portas (SIP, RTP, web, SSH). Respostas a conexões feitas pelo servidor, endereços da LAN e a lista de confiáveis sempre passam.",
       "enable": "Filtrar por país",
@@ -2450,7 +2497,7 @@
       "bannedAt": "Banido em",
       "until": "Até",
       "unban": "Desbanir",
-      "opdeskLogins": "Logins do OpDesk",
+      "opdeskLogins": "Logins do {{brand}}",
       "maxretry": "Máx. de tentativas",
       "findtime": "Janela",
       "bantime": "Tempo de banimento",
@@ -2465,7 +2512,7 @@
       "banIp": "Banir um endereço",
       "ban": "Banir",
       "jails": "Jails",
-      "jailsHint": "Um endereço que falhar \"Máx. de tentativas\" vezes dentro da \"Janela\" é banido em todas as portas pelo \"Tempo de banimento\". A jail opdesk monitora as entradas com falha no OpDesk e as chaves de API rejeitadas.",
+      "jailsHint": "Um endereço que falhar \"Máx. de tentativas\" vezes dentro da \"Janela\" é banido em todas as portas pelo \"Tempo de banimento\". A jail opdesk monitora as entradas com falha no {{brand}} e as chaves de API rejeitadas.",
       "editTitle": "Jail: {{jail}}",
       "maxretryHint": "Falhas antes de um banimento. De 1 a 1000.",
       "findtimeSecs": "Janela (segundos)",
@@ -2492,7 +2539,7 @@
       "time": "Hora",
       "event": "Evento",
       "detail": "Jail / usuário",
-      "description": "Entradas com falha no OpDesk e chaves de API rejeitadas, e o que o fail2ban detectou, baniu e desbaniu. Mais recentes primeiro.",
+      "description": "Entradas com falha no {{brand}} e chaves de API rejeitadas, e o que o fail2ban detectou, baniu e desbaniu. Mais recentes primeiro.",
       "empty": "Nenhum evento de segurança ainda.",
       "files": "Arquivos no servidor:"
     }

@@ -18,6 +18,7 @@ import { EnvelopeExceptionFilter } from './api/respond';
 import { AuthGuard, RoutePolicyCheck } from './api/routing';
 import { AuditController } from './api/routes/audit.controller';
 import { AuthController } from './api/routes/auth.controller';
+import { BrandingController } from './api/routes/branding.controller';
 import { SpaController } from './api/routes/spa.controller';
 import { SystemController } from './api/routes/system.controller';
 import { SoftphoneController } from './api/routes/softphone.controller';
@@ -56,6 +57,7 @@ export class LifespanService implements OnApplicationBootstrap, BeforeApplicatio
 /** Controllers in registration order (first match wins). */
 export const CONTROLLERS = [
   AuthController,
+  BrandingController,
   SoftphoneController,
   PushController,
   LogsController,
