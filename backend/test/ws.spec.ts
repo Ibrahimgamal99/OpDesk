@@ -298,8 +298,9 @@ describe('notification frames', () => {
 
 describe('supervisor controls on a live call', () => {
   // 101 talks to an outside caller on a trunk leg; 103 (outside the supervisor's scope)
-  // talks to the same number on another call.
-  beforeAll(() => {
+  // talks to the same number on another call. Rebuilt for every test: a transfer that
+  // succeeds moves 101 to its destination, as on a real PBX.
+  beforeEach(() => {
     monitor.activeCalls.set('101', { channel: 'PJSIP/101-00000001', caller: '0791234567', linkedid: 'L1', state: 'Up', start_time: new Date() });
     monitor.ch2ext.set('PJSIP/101-00000001', '101');
     monitor.ch2linkedid.set('PJSIP/101-00000001', 'L1');

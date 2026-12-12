@@ -177,3 +177,107 @@ test("a phone leg that only rang (another device of the extension answered) does
   expect(card('1001')).toBe('in_call');
   expect(m.displayCall('1001')).toBeDefined();
 });
+
+// ---------------------------------------------------------------------------
+// The far end after a transfer. The card kept naming the party the call started with: a
+// blind transfer to an app (IVR, voicemail, echo test) leaves the moved phone's connected
+// line on the transferer, and OpDesk's Redirect raises no transfer event at all.
+// ---------------------------------------------------------------------------
+
+const C = '6000.1';
+const A1 = 'PJSIP/1001-00000031';
+const B2 = 'PJSIP/1002-00000032';
+
+function talkingTo(m: AMIExtensionsMonitor, ext: string): string | null {
+  const s = new AMIEventBridge(m).buildState(null, null) as {
+    extensions: Record<string, { call_info: { talking_to?: string } | null }>;
+  };
+  return s.extensions[ext].call_info?.talking_to ?? null;
+}
+
+/** 1001 calls 1002, which answers. */
+async function internalCall(ev: (f: AmiMessage) => Promise<void>) {
+  await ev({ Event: 'Newchannel', Channel: A1, Uniqueid: C, Linkedid: C, ChannelState: '4', ChannelStateDesc: 'Ring', CallerIDNum: '1001', Exten: '1002', Context: 'from-internal' });
+  await ev({ Event: 'NewConnectedLine', Channel: A1, Uniqueid: C, Linkedid: C, ConnectedLineNum: '1002' });
+  await ev({ Event: 'Newchannel', Channel: B2, Uniqueid: '6000.2', Linkedid: C, ChannelState: '0', ChannelStateDesc: 'Down', CallerIDNum: '1002', ConnectedLineNum: '1001', Exten: 's', Context: 'from-internal' });
+  await ev({ Event: 'DialBegin', Channel: A1, Uniqueid: C, Linkedid: C, CallerIDNum: '1001', Exten: '1002', DestChannel: B2, DestUniqueid: '6000.2', DestLinkedid: C, DestExten: '1002', DialString: 'PJSIP/1002' });
+  await ev({ Event: 'Newstate', Channel: B2, Uniqueid: '6000.2', Linkedid: C, ChannelState: '6', ChannelStateDesc: 'Up' });
+  await ev({ Event: 'DialEnd', Channel: A1, Uniqueid: C, Linkedid: C, DestChannel: B2, DestUniqueid: '6000.2', DestLinkedid: C, DialStatus: 'ANSWER' });
+  await ev({ Event: 'Newstate', Channel: A1, Uniqueid: C, Linkedid: C, ChannelState: '6', ChannelStateDesc: 'Up' });
+}
+
+/** What Asterisk's Status lists after the transfer: 1001's connected line as given. */
+function statusAfter(m: AMIExtensionsMonitor, connected: string) {
+  jest.spyOn(m, 'sendActionWithEvents').mockResolvedValue([
+    { Response: 'Success' },
+    { Event: 'Status', Channel: A1, ChannelState: '6', ChannelStateDesc: 'Up', CallerIDNum: '1001', ConnectedLineNum: connected, Linkedid: C },
+  ] as never);
+}
+
+async function blindToEchoTest(ev: (f: AmiMessage) => Promise<void>) {
+  // 1002 blind-transfers 1001 to *43 (captured on FreePBX).
+  await ev({ Event: 'BlindTransfer', Result: 'Success', TransfererChannel: B2, TransfereeChannel: A1, Extension: '*43', Context: 'from-internal-xfer-dest', IsExternal: 'Yes' });
+  await ev({ Event: 'DialBegin', Channel: A1, Uniqueid: C, Linkedid: C, CallerIDNum: '1001', ConnectedLineNum: '1002', Exten: '*43', Context: 'from-internal-xfer-dest', DestChannel: 'Local/*43@from-internal-xfer-0000001a;1', DestUniqueid: '6000.3', DestLinkedid: C, DestExten: '*43', DialString: '*43@from-internal-xfer' });
+  await ev({ Event: 'DialEnd', Channel: A1, Uniqueid: C, Linkedid: C, Exten: '*43', DestChannel: 'Local/*43@from-internal-xfer-0000001a;1', DestUniqueid: '6000.3', DestLinkedid: C, DialStatus: 'ANSWER' });
+  await ev({ Event: 'Hangup', Channel: B2, Uniqueid: '6000.2', Linkedid: C, Cause: '16' });
+}
+
+test('a blind transfer to an app: the card names the app, and the resync keeps it', async () => {
+  const { m, ev, card } = setup();
+  await internalCall(ev);
+  expect(talkingTo(m, '1001')).toBe('1002');
+  await blindToEchoTest(ev);
+  expect(card('1001')).toBe('in_call');
+  expect(talkingTo(m, '1001')).toBe('*43');
+  // 1001's connected line still names 1002, who left: the resync must not bring it back.
+  statusAfter(m, '1002');
+  await m.syncActiveCalls();
+  expect(talkingTo(m, '1001')).toBe('*43');
+});
+
+test('after a blind transfer, a new connected line from the resync is the new party', async () => {
+  const { m, ev } = setup();
+  await internalCall(ev);
+  await blindToEchoTest(ev);
+  statusAfter(m, '2000');
+  await m.syncActiveCalls();
+  expect(talkingTo(m, '1001')).toBe('2000');
+});
+
+describe("OpDesk's transfer (Redirect)", () => {
+  function connectedMonitor() {
+    const t = setup();
+    t.m.connected = true;
+    jest.spyOn(t.m, 'syncActiveCalls').mockImplementation(async () => t.m.activeCalls);
+    const sent: Array<Record<string, unknown> | null> = [];
+    jest.spyOn(t.m, 'sendAsync').mockImplementation(async (_a: string, params: Record<string, unknown> | null = null) => {
+      sent.push(params);
+      return 'Response: Success\r\n';
+    });
+    return { ...t, sent };
+  }
+
+  test("moving the agent's own phone: its card names the destination", async () => {
+    const { m, ev, sent } = connectedMonitor();
+    await internalCall(ev);
+    expect(await m.transferCall('1001', '*43', { owner: '1001' })).toBe(true);
+    expect(sent[0]).toMatchObject({ Channel: A1, Exten: '*43' });
+    expect(talkingTo(m, '1001')).toBe('*43');
+  });
+
+  test('moving the other party (an extension): its card names the destination', async () => {
+    const { m, ev, sent } = connectedMonitor();
+    await internalCall(ev);
+    expect(await m.transferCall('1002', '*43', { owner: '1001' })).toBe(true);
+    expect(sent[0]).toMatchObject({ Channel: B2, Exten: '*43' });
+    expect(talkingTo(m, '1002')).toBe('*43');
+  });
+
+  test('a failed Redirect changes nothing', async () => {
+    const { m, ev } = connectedMonitor();
+    await internalCall(ev);
+    jest.spyOn(m, 'sendAsync').mockResolvedValue('Response: Error\r\nMessage: Channel not found\r\n');
+    expect(await m.transferCall('1001', '*43', { owner: '1001' })).toBe(false);
+    expect(talkingTo(m, '1001')).toBe('1002');
+  });
+});
