@@ -3,6 +3,7 @@
  * REPORTS) as its own sheet, after a sheet naming the period. Built in the caller's scope.
  */
 import ExcelJS from 'exceljs';
+import { displayName } from './branding';
 import { REPORTS, type ReportParams } from './reports';
 
 /** A worksheet value: dates stay dates, text never reads as a formula. */
@@ -27,7 +28,8 @@ export async function buildWorkbook(
   reports: string[], params: ReportParams, allowedQueues: string[] | null, allowedAgents: string[] | null,
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'OpDesk';
+  // The file's Author: the brand name (Settings -> Branding), else OpDesk.
+  wb.creator = await displayName();
   const taken = new Set<string>();
   const info = wb.addWorksheet(sheetName('Report', taken));
   info.addRow(['From', params.dateFrom]);

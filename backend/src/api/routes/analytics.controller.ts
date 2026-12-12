@@ -22,6 +22,7 @@ import { analyticsScope } from '../../core/scope';
 import * as dbm from '../../db/db-manager';
 import type { Row } from '../../db/pool';
 import * as analyticsModule from '../../services/analytics';
+import { displayName } from '../../services/branding';
 import { HttpError } from '../http-error';
 import { csvResponse, spreadsheetSafe, StreamResponse } from '../respond';
 import { Auth, Get, Post, principal } from '../routing';
@@ -119,6 +120,7 @@ function xlsxCell(val: unknown): ExcelJS.CellValue {
 
 async function xlsxBuffer(sheetTitle: string, rows: unknown[][]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
+  wb.creator = await displayName(); // the file's Author: the brand name, else OpDesk
   const ws = wb.addWorksheet(sheetTitle);
   // openpyxl's ws.append([]) still advances a row; addRow([]) does the same here.
   for (const r of rows) ws.addRow(r.map(xlsxCell));

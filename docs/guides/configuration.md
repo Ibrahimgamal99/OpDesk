@@ -61,9 +61,9 @@ sets branding looks exactly as before.
 
 | Field | Where it shows | Notes |
 |---|---|---|
-| **Product name** | Header, sign-in page, browser tab title, and sentences that name the product (*"Sign in to …"*, *"Current … password"*) in every language. | Up to 40 characters. Empty: **OpDesk**. |
+| **Product name** | Header, sign-in page, browser tab title, sentences that name the product (*"Sign in to …"*, *"Current … password"*) in every language, and the *Author* of exported Excel files. | Up to 40 characters. Empty: **OpDesk**. |
 | **Tagline** | The line under the name in the header and on the sign-in page. | Up to 80 characters, the same text in every language. Empty: the translated default (*"Asterisk PBX real-time monitor"*). |
-| **Logo** | Header, sign-in card and the browser tab icon. | A square image: PNG, JPEG, WebP or SVG. The page scales raster images to 256 × 256 before saving; the stored logo must fit in 45 KB, so a large SVG is refused. |
+| **Logo** | Header, sign-in card, the browser tab icon, and browser call notifications (open tab or Web Push). | A square image: PNG, JPEG, WebP or SVG. The page scales raster images to 256 × 256 before saving; the stored logo must fit in 45 KB, so a large SVG is refused. |
 | **Brand color** | Buttons, links, focus rings, selected items and brand gradients, in both themes. | Pick a preset or any hex color. **Default** goes back to the built-in blue. |
 
 **How the color is applied.** One color is turned into the full accent set (hover, pressed and

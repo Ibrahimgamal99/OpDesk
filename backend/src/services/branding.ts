@@ -24,6 +24,8 @@ export const BRAND_TAGLINE = 'BRAND_TAGLINE';
 export const BRAND_COLOR = 'BRAND_COLOR';
 export const BRAND_LOGO = 'BRAND_LOGO';
 
+/** The product name when no brand name is set. */
+export const DEFAULT_NAME = 'OpDesk';
 export const NAME_MAX = 40;
 export const TAGLINE_MAX = 80;
 export const LOGO_MAX_BYTES = 45 * 1024;
@@ -110,4 +112,14 @@ export async function readBranding(): Promise<Branding> {
     color: (color && normalizeColor(color)) || null,
     logo_url: logo ? `/api/branding/logo?v=${logo.hash}` : null,
   };
+}
+
+/** The product name to put on what people see outside the app (exported files): the brand name, or OpDesk. */
+export async function displayName(): Promise<string> {
+  try {
+    const raw = await dbm.getSetting(BRAND_NAME);
+    return (raw && cleanText(raw).slice(0, NAME_MAX)) || DEFAULT_NAME;
+  } catch {
+    return DEFAULT_NAME; // a file's Author is never worth failing an export over
+  }
 }

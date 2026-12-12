@@ -10,6 +10,7 @@ import { AgentPresenceProvider } from './contexts/AgentPresenceContext';
 import { CallOutcomeProvider, type CallOutcome } from './contexts/CallOutcomeContext';
 import { useBranding } from './contexts/BrandingContext';
 import { BrandMark } from './components/BrandMark';
+import { cachedBranding } from './lib/branding';
 import { getToken, setUser, getUser, fetchWithAuth, type User as AuthUser } from './auth';
 import { rlog } from './lib/remoteLog';
 import { subscribeWebPush } from './lib/webPush';
@@ -477,7 +478,9 @@ function App({ onLogout }: AppProps) {
     // (browsers won't autoplay looping audio in the background).
     const options: NotificationOptions & { vibrate?: number[] } = {
       body,
-      icon: '/favicon.svg',
+      // The brand logo (Settings -> Branding), read from the cache applyBranding keeps
+      // current, so this ringing effect does not re-run when the branding changes.
+      icon: cachedBranding().logo_url || '/favicon.svg',
       tag: 'opdesk-incoming-call',
       requireInteraction: true,
       vibrate: [300, 150, 300, 150, 300],

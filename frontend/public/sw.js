@@ -23,6 +23,41 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 
 const CALL_TAG = 'opdesk-incoming-call';
 const ICON = '/favicon.svg';
+const DEFAULT_NAME = 'OpDesk';
+
+// --- Branding (Settings -> Branding) -----------------------------------------
+// A worker has no page to read the branding from, and it is started cold for a push, so
+// the public GET /api/branding is kept in the Cache API. A push uses the cached copy at
+// once and refreshes it for next time; only the very first push waits for the network,
+// and never more than BRAND_WAIT_MS.
+const BRAND_CACHE = 'opdesk-brand';
+const BRAND_URL = '/api/branding';
+const BRAND_WAIT_MS = 1500;
+
+async function brand() {
+  const fallback = { name: DEFAULT_NAME, icon: ICON, badge: ICON };
+  try {
+    const cache = await caches.open(BRAND_CACHE);
+    const hit = await cache.match(BRAND_URL);
+    const fresh = fetch(BRAND_URL, { cache: 'no-store' })
+      .then((res) => (res.ok ? cache.put(BRAND_URL, res.clone()).then(() => res) : null))
+      .catch(() => null);
+    const res = hit || await Promise.race([fresh, new Promise((r) => setTimeout(() => r(null), BRAND_WAIT_MS))]);
+    if (!res) return fallback;
+    const b = ((await res.clone().json()) || {}).data || {};
+    if (!b.logo_url) return { ...fallback, name: b.name || DEFAULT_NAME };
+    // Android draws the badge as a one-colour silhouette, so a full-colour logo would be a
+    // blank square: with a brand logo the badge is left to the browser's own.
+    return { name: b.name || DEFAULT_NAME, icon: b.logo_url, badge: undefined };
+  } catch (_e) {
+    return fallback;
+  }
+}
+
+// Fill the cache while the app is open, so even the first push after an install is branded.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'opdesk:branding-changed') event.waitUntil(brand());
+});
 
 // --- Web Push: incoming-call wake + banner alerts ---------------------------
 self.addEventListener('push', (event) => {
@@ -30,7 +65,7 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch (_e) {
-    data = { type: 'alert', title: 'OpDesk', body: event.data ? event.data.text() : '' };
+    data = { type: 'alert', title: '', body: event.data ? event.data.text() : '' };
   }
 
   if (data.type === 'incoming_call') {
@@ -42,13 +77,14 @@ self.addEventListener('push', (event) => {
       }
       // A visible app tab drives the ring UI itself; skip a duplicate OS notification.
       if (clientList.some((c) => c.visibilityState === 'visible')) return;
+      const b = await brand();
       await self.registration.showNotification(caller || 'Incoming call', {
         body: caller ? 'Incoming call' : '',
         tag: data.call_id || CALL_TAG,
         renotify: true,
         requireInteraction: true,
-        icon: ICON,
-        badge: ICON,
+        icon: b.icon,
+        badge: b.badge,
         data,
         actions: [
           { action: 'answer', title: 'Answer' },
@@ -65,10 +101,11 @@ self.addEventListener('push', (event) => {
     for (const client of clientList) {
       client.postMessage({ type: 'opdesk:incoming-call', payload: data });
     }
-    await self.registration.showNotification(data.title || 'OpDesk', {
+    const b = await brand();
+    await self.registration.showNotification(data.title || b.name, {
       body: data.body || '',
-      icon: ICON,
-      badge: ICON,
+      icon: b.icon,
+      badge: b.badge,
       data,
     });
   })());
