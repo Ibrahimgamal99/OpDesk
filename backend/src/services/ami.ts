@@ -681,6 +681,9 @@ export class AMIExtensionsMonitor {
    * returns a fresh entry. `touch` and `start` create the entry when there is none.
    */
   callEntry(ext: string, ch: string, lid: string, mode: 'find' | 'touch' | 'start'): CallInfo | null {
+    // An event without a Linkedid (the dial API's own DialEnd of an Originate) still belongs to
+    // the call its channel is on.
+    lid = lid || this.ch2linkedid.get(ch) || '';
     const held = this.heldCalls.get(ext)?.find((h) => (h['channel'] ?? null) === ch || (!!lid && h['linkedid'] === lid));
     if (held) return held;
     const info = this.activeCalls.get(ext);
@@ -2286,7 +2289,7 @@ export class AMIExtensionsMonitor {
     const destExt = destch ? extFromChannel(destch) : null;
     if (destExt && !DIALPLAN_CTX.has(destExt)) {
       // The callee's entry for THIS call: an extension already talking keeps its call aside.
-      const destInfo = this.callEntry(destExt, destch, lid, 'start')!;
+      const destInfo = this.callEntry(destExt, destch, p['DestLinkedid'] || lid, 'start')!;
       destInfo['channel'] = destch;
       if (!('state' in destInfo)) destInfo['state'] = 'Ringing';
       destInfo['caller'] = callerNum;
@@ -2349,7 +2352,7 @@ export class AMIExtensionsMonitor {
     if (destExt) {
       // This call's entry only: once the callee's leg is over, the extension's entry may be
       // the call it is still talking on, which a late DialEnd must not re-point at the dead leg.
-      const destInfo = this.callEntry(destExt, destch, lid, 'find');
+      const destInfo = this.callEntry(destExt, destch, p['DestLinkedid'] || this.ch2linkedid.get(destch) || lid, 'find');
       // An ended entry's channel is gone: a late DialEnd must not map it back to life.
       if (destInfo && truthyObj(destInfo) && !destInfo['ended']) {
         if (destch) {

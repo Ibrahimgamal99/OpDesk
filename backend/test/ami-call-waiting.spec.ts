@@ -214,6 +214,35 @@ test('a queue ringing an agent who is talking sets the call in progress aside', 
   expect(card()).toEqual({ status: 'in_call', talking_to: '1002' });
 });
 
+test('an originated call (Local legs) rejected while talking: the dial API DialEnd leaves the call in progress alone', async () => {
+  // As FreePBX does it for an Originate to Local/1001@from-internal (a ring group or queue
+  // member leg looks the same): both Local halves are keyed to 1001 by their Exten, and the
+  // dial API's own DialEnd carries no Channel and no Linkedid.
+  const { m, ev, card } = setup();
+  await callAInProgress(ev);
+  const L = '3300.1';
+  await ev({ Event: 'Newchannel', Channel: 'Local/1001@from-internal-0000000b;1', Uniqueid: L, Linkedid: L, ChannelState: '0', ChannelStateDesc: 'Down', CallerIDNum: '', Exten: '1001', Context: 'from-internal' });
+  await ev({ Event: 'Newchannel', Channel: 'Local/1001@from-internal-0000000b;2', Uniqueid: '3300.2', Linkedid: L, ChannelState: '4', ChannelStateDesc: 'Ring', CallerIDNum: '', Exten: '1001', Context: 'from-internal' });
+  await ev({ Event: 'Newchannel', Channel: 'PJSIP/1001-00000033', Uniqueid: '3300.3', Linkedid: L, ChannelState: '0', ChannelStateDesc: 'Down', CallerIDNum: '1001', Exten: 's', Context: 'from-internal' });
+  await ev({ Event: 'DialBegin', Channel: 'Local/1001@from-internal-0000000b;2', Uniqueid: '3300.2', Linkedid: L, CallerIDNum: '', DestChannel: 'PJSIP/1001-00000033', DestUniqueid: '3300.3', DestLinkedid: L, DestExten: '1001', DialString: 'PJSIP/1001' });
+  await ev({ Event: 'Newstate', Channel: 'PJSIP/1001-00000033', Uniqueid: '3300.3', Linkedid: L, ChannelState: '5', ChannelStateDesc: 'Ringing' });
+  expect(card()).toEqual({ status: 'in_call', talking_to: '1002' });
+
+  // 1001 rejects it.
+  await ev({ Event: 'DialEnd', Channel: 'Local/1001@from-internal-0000000b;2', Uniqueid: '3300.2', Linkedid: L, DestChannel: 'PJSIP/1001-00000033', DestUniqueid: '3300.3', DestLinkedid: L, DestExten: '1001', DialStatus: 'BUSY' });
+  await ev({ Event: 'Hangup', Channel: 'PJSIP/1001-00000033', Uniqueid: '3300.3', Linkedid: L, Cause: '17' });
+  await ev({ Event: 'DialEnd', DestChannel: 'Local/1001@from-internal-0000000b;1', DestUniqueid: L, DestExten: '1001', DialStatus: 'BUSY' });
+  expect(m.activeCalls.get('1001')).toMatchObject({ channel: 'PJSIP/1001-0000000a', linkedid: A });
+  await ev({ Event: 'Hangup', Channel: 'Local/1001@from-internal-0000000b;1', Uniqueid: L, Linkedid: L, Cause: '0' });
+  await ev({ Event: 'Hangup', Channel: 'Local/1001@from-internal-0000000b;2', Uniqueid: '3300.2', Linkedid: L, Cause: '17' });
+  expect(m.activeCalls.get('1001')).toMatchObject({ channel: 'PJSIP/1001-0000000a', linkedid: A });
+  expect(card()).toEqual({ status: 'in_call', talking_to: '1002' });
+
+  await callAEnds(ev);
+  expect(m.activeCalls.has('1001')).toBe(false);
+  expect(card().status).toBe('idle');
+});
+
 /** A Status reply listing these channels (Up), as syncActiveCalls / pruneStaleCalls read it. */
 function statusReply(m: AMIExtensionsMonitor, channels: Array<[string, string]>) {
   jest.spyOn(m, 'sendActionWithEvents').mockResolvedValue([
