@@ -30,7 +30,7 @@ let who: Record<string, unknown> = ADMIN;
 const req = (body: unknown = {}) => ({ principal: who, body, params: {}, query: {} }) as never;
 
 function fakeMonitor() {
-  return {
+  const m = {
     connected: true,
     monitored: new Set(['1001', '1002', '1003']),
     extensions: new Map([['1001', { Status: '1' }], ['1002', { Status: '0' }]]),
@@ -47,8 +47,10 @@ function fakeMonitor() {
     queueEntries: new Map([['1700.1', { queue: '800', position: 1 }]]),
     syncActiveCalls,
     transferCall,
-    memberStatus: (m: Record<string, unknown>) => (m.status ? String(m.status) : '2'),
+    memberStatus: (mb: Record<string, unknown>) => (mb.status ? String(mb.status) : '2'),
+    displayCall: (ext: string) => m.activeCalls.get(ext),
   };
+  return m;
 }
 
 async function status(p: Promise<unknown>): Promise<[number, string]> {

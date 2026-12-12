@@ -424,6 +424,9 @@ export class AMIExtensionsMonitor {
   // Linkedid -> (ext -> entry) of calls whose extension started a new call before the old
   // call's final hangup arrived: kept for that hangup's Linkedid sweep (see parkEndedCall).
   endedCalls: Map<string, Map<string, CallInfo>> = new Map();
+  // ext -> its other calls in progress, oldest first: a newer call (call waiting, a consult
+  // call) took the extension's active_calls entry while these were still up (see holdAside).
+  heldCalls: Map<string, CallInfo[]> = new Map();
   callNotificationCallback: ((ext: string) => unknown) | null = null;
   incomingCallCallback: ((ext: string, caller: string, callId: string, displayName: string) => unknown) | null = null;
   callOutcomeCallback: ((ext: string, callStatus: string, linkedid: string) => unknown) | null = null;
@@ -638,6 +641,82 @@ export class AMIExtensionsMonitor {
     return info;
   }
 
+  /** A live entry of a call other than `linkedid`: its channel has had no Hangup yet. */
+  private isOtherCallInProgress(info: CallInfo | undefined, linkedid: string, ch = ''): boolean {
+    if (!info || info['ended']) return false;
+    const own = pyStr(info['linkedid'] ?? '');
+    const infoCh = pyStr(info['channel'] ?? '');
+    if (!own || !linkedid || own === linkedid || !infoCh || infoCh === ch) return false;
+    return this.ch2linkedid.has(infoCh);
+  }
+
+  /**
+   * A new call reached an extension that is on another call (call waiting, or the extension
+   * placing a consult call): the call in progress moves aside, so the new call's legs fill a
+   * fresh entry instead of overwriting its caller, Linkedid and answer time. It comes back
+   * when the newer call ends first (restoreHeld) and is handled as itself when it ends first.
+   */
+  private holdAside(ext: string, info: CallInfo): void {
+    const list = this.heldCalls.get(ext) ?? [];
+    list.push(info);
+    this.heldCalls.set(ext, list);
+  }
+
+  /** Remove and return the call held aside for `ext` whose channel is `ch`. */
+  private takeHeld(ext: string, ch: string): CallInfo | null {
+    const list = this.heldCalls.get(ext);
+    const i = list ? list.findIndex((h) => (h['channel'] ?? null) === ch) : -1;
+    if (!list || i < 0) return null;
+    const [held] = list.splice(i, 1);
+    if (!list.length) this.heldCalls.delete(ext);
+    return held;
+  }
+
+  /** The latest call held aside for `ext` that is still up, removed from the list. */
+  private restoreHeld(ext: string): CallInfo | null {
+    const list = this.heldCalls.get(ext);
+    if (!list) return null;
+    let found: CallInfo | null = null;
+    while (list.length && !found) {
+      const h = list.pop()!;
+      if (!h['ended'] && h['channel'] && this.ch2linkedid.has(pyStr(h['channel']))) found = h;
+    }
+    if (!list.length) this.heldCalls.delete(ext);
+    return found;
+  }
+
+  /**
+   * The entry the extension's card and Active Calls row show: the active one, except that a
+   * call still ringing in on top of an answered call leaves the answered call on screen.
+   */
+  displayCall(ext: string): CallInfo | undefined {
+    const info = this.activeCalls.get(ext);
+    const list = this.heldCalls.get(ext);
+    const held = list?.[list.length - 1];
+    if (held && !held['ended'] && held['answer_time'] && (!info || info['ended'] || !info['answer_time'])) return held;
+    return info;
+  }
+
+  /**
+   * The extension's active entry lost its channel. A call held aside that is still up takes
+   * its place (the ended one is parked for its own call's final hangup); otherwise the entry
+   * goes on the final hangup and is flagged ended before it.
+   */
+  private endActiveCall(ext: string, info: CallInfo, isFinalHangup: boolean): void {
+    const next = this.restoreHeld(ext);
+    if (next) {
+      if (!isFinalHangup) {
+        info['ended'] = true;
+        info['state'] = 'Down';
+        this.parkEndedCall(ext, info);
+      }
+      this.activeCalls.set(ext, next);
+      return;
+    }
+    if (isFinalHangup) this.activeCalls.delete(ext);
+    else this.markCallEnded(ext, info);
+  }
+
   /**
    * This extension's own channel is gone, but sibling legs on the same Linkedid keep the call
    * alive, so the entry must survive for the final hangup's Linkedid sweep (it holds what the
@@ -747,6 +826,9 @@ export class AMIExtensionsMonitor {
     if (target === caller || !meaningful(target)) return;
     // Only internal extensions (3-5 digits); external numbers would leave stale entries.
     if (!isdigit(target) || target.length > 5) return;
+    // The target is on another call: its own leg's Newchannel starts this call's entry. A
+    // placeholder here would stamp this caller on the call it is talking on.
+    if (this.isOtherCallInProgress(this.activeCalls.get(target), linkedid)) return;
     const t = this.callInfo(target);
     t['caller'] = caller; // Always set caller for incoming call detection
     if (!t['original_destination']) t['original_destination'] = caller;
@@ -921,6 +1003,7 @@ export class AMIExtensionsMonitor {
     const newCh2ext = new Map<string, string>();
     const newChCallerid = new Map<string, string>();
     const newAnswered = new Map<string, string>();
+    const newHeld = new Map<string, CallInfo[]>();
     // EVERY channel Asterisk listed, extension or not: a caller waiting in a queue sits on a
     // trunk channel, which names no extension but is very much alive.
     const liveChannels = new Set<string>();
@@ -943,7 +1026,10 @@ export class AMIExtensionsMonitor {
       const connected = cur['ConnectedLineNum'] || '';
       newChCallerid.set(ch, callerid);
 
-      const existing = this.activeCalls.get(ext);
+      // The entry of the call on this very channel (the active one or one held aside), else
+      // the extension's active entry for its first listed channel (a renamed channel).
+      const own = [this.activeCalls.get(ext), ...(this.heldCalls.get(ext) ?? [])].find((c) => c && c['channel'] === ch);
+      const existing = own ?? (newActive.has(ext) ? undefined : this.activeCalls.get(ext));
       let info: CallInfo;
       if (existing && truthyObj(existing)) {
         info = { ...existing };
@@ -970,8 +1056,15 @@ export class AMIExtensionsMonitor {
         info['original_destination'] = connected;
         delete info['queue_caller'];
       }
-      // Python keyed by ext with "last channel wins"; keep that.
-      newActive.set(ext, info);
+      // Python keyed by ext with "last channel wins"; keep that, except that the channel the
+      // active entry was on stays active and the extension's other live calls are held aside.
+      const prev = newActive.get(ext);
+      if (prev && prev['channel'] === this.activeCalls.get(ext)?.['channel']) {
+        newHeld.set(ext, [...(newHeld.get(ext) ?? []), info]);
+      } else {
+        if (prev) newHeld.set(ext, [...(newHeld.get(ext) ?? []), prev]);
+        newActive.set(ext, info);
+      }
       if ((state || 'Up') === 'Up' && RE_DEVICE_CHANNEL.test(ch)) newAnswered.set(ch, ext);
       const linkedid = cur['Linkedid'] || '';
       if (linkedid && !info['linkedid']) info['linkedid'] = linkedid;
@@ -991,6 +1084,7 @@ export class AMIExtensionsMonitor {
       if (info['ended'] && !newActive.has(ext)) this.parkEndedCall(ext, info);
     }
     this.activeCalls = newActive;
+    this.heldCalls = newHeld;
     this.ch2ext = newCh2ext;
     this.chCallerid = newChCallerid;
     this.answeredCh = newAnswered;
@@ -1640,6 +1734,12 @@ export class AMIExtensionsMonitor {
       // elsewhere, and this one must not inherit its start_time, peer or queue fields.
       info = {};
       this.activeCalls.set(ext, info);
+    } else if (this.isOtherCallInProgress(info, linkedid, ch)) {
+      // A second call on an extension that is talking (call waiting, a consult call): the
+      // call in progress steps aside rather than being overwritten by this one.
+      this.holdAside(ext, info);
+      info = {};
+      this.activeCalls.set(ext, info);
     }
     info['channel'] = ch;
     // The final-hangup sweep finds the call by it, even when the last leg to leave is a
@@ -1871,9 +1971,11 @@ export class AMIExtensionsMonitor {
       }
     }
 
-    // The extension's own call entry
+    // The extension's own call entry (or, when this leg is a call a newer one set aside, that
+    // call's own entry: it is pushed and reported as itself, never as the newer call).
     if (ext) {
-      const extInfo = this.activeCalls.get(ext) ?? null;
+      const held = this.takeHeld(ext, ch);
+      const extInfo = held ?? this.activeCalls.get(ext) ?? null;
       // Entries made by other events may lack the Linkedid the final-hangup sweep needs.
       if (extInfo && truthyObj(extInfo) && linkedid && !extInfo['linkedid']) extInfo['linkedid'] = linkedid;
       if (extInfo && truthyObj(extInfo)) {
@@ -1924,9 +2026,17 @@ export class AMIExtensionsMonitor {
         }
         // Drop the entry only on the final hangup: while sibling legs live (a transfer, or
         // the agent hanging up before the trunk) the truly-final hangup still needs this
-        // call's context for the push. Until then it is flagged ended, not shown.
-        if (isFinalHangup) this.activeCalls.delete(ext);
-        else this.markCallEnded(ext, extInfo);
+        // call's context for the push. Until then it is flagged ended, not shown. A call held
+        // aside that is still up becomes the extension's entry again.
+        if (held) {
+          if (!isFinalHangup) {
+            held['ended'] = true;
+            held['state'] = 'Down';
+            this.parkEndedCall(ext, held);
+          }
+        } else {
+          this.endActiveCall(ext, extInfo, isFinalHangup);
+        }
       } else if (extInfo && truthyObj(extInfo) && (extInfo['destchannel'] ?? null) === ch) {
         delete extInfo['destchannel'];
       } else if (extInfo && truthyObj(extInfo) && this.isOtherLiveCall(extInfo, linkedid, trackedLinkedid)) {
@@ -1955,10 +2065,12 @@ export class AMIExtensionsMonitor {
       }
     }
 
-    // Any remaining channels of this extension (multiple channels per extension)
+    // Any remaining channels of this extension (multiple channels per extension), except
+    // those of its calls still in progress.
     if (ext) {
+      const inProgress = new Set<unknown>([this.activeCalls.get(ext)?.['channel'], ...(this.heldCalls.get(ext) ?? []).map((h) => h['channel'])]);
       for (const [chName, extName] of [...this.ch2ext]) {
-        if (extName !== ext) continue;
+        if (extName !== ext || inProgress.has(chName)) continue;
         this.ch2ext.delete(chName);
         this.chCallerid.delete(chName);
         const chUid = this.ch2uniqueid.get(chName);
@@ -1979,8 +2091,7 @@ export class AMIExtensionsMonitor {
     // the final hangup; before that the entry keeps the call's context for the sweep below.
     for (const [extName, info] of [...this.activeCalls]) {
       if ((info['channel'] ?? null) === ch) {
-        if (isFinalHangup) this.activeCalls.delete(extName);
-        else this.markCallEnded(extName, info);
+        this.endActiveCall(extName, info, isFinalHangup);
       } else if ((info['destchannel'] ?? null) === ch) {
         delete info['destchannel'];
       }
@@ -2009,6 +2120,13 @@ export class AMIExtensionsMonitor {
       // read the queue wait and answer flags from: reap it once they have run.
       if (info['channel']) this.activeCalls.delete(extName);
       else later.push([extName, info]);
+    }
+    // Calls held aside on this Linkedid whose own leg never reported its end.
+    for (const [extName, list] of [...this.heldCalls]) {
+      const keep = list.filter((h) => (h['linkedid'] ?? '') !== linkedid);
+      for (const h of list) if (!keep.includes(h)) pending.push([extName, h]);
+      if (keep.length) this.heldCalls.set(extName, keep);
+      else this.heldCalls.delete(extName);
     }
     const parked = this.endedCalls.get(linkedid);
     this.endedCalls.delete(linkedid);
@@ -3110,6 +3228,23 @@ export class AMIExtensionsMonitor {
       this.answeredCh.delete(ch);
       pruned.push(ext);
       gone.push(ch);
+    }
+    for (const [ext, list] of [...this.heldCalls]) {
+      const keep = list.filter((h) => {
+        const ch = pyStr(h['channel'] || '');
+        const started = h['start_time'] instanceof Date ? h['start_time'].getTime() : now.getTime();
+        return live.has(ch) || now.getTime() - started < STALE_CALL_MIN_AGE_SECS * 1000;
+      });
+      for (const h of list) {
+        if (keep.includes(h)) continue;
+        const ch = pyStr(h['channel'] || '');
+        this.parkEndedCall(ext, { ...h, ended: true, state: 'Down' });
+        this.answeredCh.delete(ch);
+        pruned.push(ext);
+        gone.push(ch);
+      }
+      if (keep.length) this.heldCalls.set(ext, keep);
+      else this.heldCalls.delete(ext);
     }
     if (pruned.length) {
       log.info('Stale call entries dropped (channel gone): %s', pruned.join(', '));
