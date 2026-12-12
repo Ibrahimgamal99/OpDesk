@@ -462,8 +462,12 @@ describe('DND', () => {
     await mgr.queueLogin('101');
     actions.length = 0;
     expect(await mgr.setDnd('101', true)).toEqual([true, 'Do Not Disturb']);
-    expect(actions.map((a) => [a.Action, a.Family ?? a.Queue])).toEqual([
+    // The hint's DND custom states follow the flag (*78 / *79 set them the same way).
+    expect(actions.map((a) => [a.Action, a.Family ?? a.Queue ?? a.Variable ?? a.Command])).toEqual([
       ['DBPut', 'DND'],
+      ['Command', 'database get AMPUSER/101 device'],
+      ['Setvar', 'DEVICE_STATE(Custom:DND101)'],
+      ['Setvar', 'DEVICE_STATE(Custom:DEVDND101)'],
       ['DBPut', 'OPDESK_DNDQ'],
       ['QueueRemove', '800'],
     ]);
@@ -471,8 +475,11 @@ describe('DND', () => {
     expect(mgr.snapshot()['101']).toMatchObject({ state: 'ready', dnd: true, queue_logged_in: false });
     actions.length = 0;
     expect((await mgr.setDnd('101', false))[0]).toBe(true);
-    expect(actions.map((a) => [a.Action, a.Family ?? a.Queue])).toEqual([
+    expect(actions.map((a) => [a.Action, a.Family ?? a.Queue ?? a.Variable ?? a.Command])).toEqual([
       ['DBDel', 'DND'],
+      ['Command', 'database get AMPUSER/101 device'],
+      ['Setvar', 'DEVICE_STATE(Custom:DND101)'],
+      ['Setvar', 'DEVICE_STATE(Custom:DEVDND101)'],
       ['DBDel', 'OPDESK_DNDQ'],
       ['QueueAdd', '800'],
     ]);

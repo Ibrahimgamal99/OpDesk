@@ -820,8 +820,31 @@ export class AMIExtensionsMonitor {
     if (ok) {
       if (enabled) this.dnd.add(e);
       else this.dnd.delete(e);
+      await this.syncDndDeviceState(e, enabled);
     }
     return ok;
+  }
+
+  /**
+   * Set the DND custom device states as the PBX's own *78 / *79 do: Custom:DND<ext> and
+   * Custom:DEVDND<device> for each of the extension's devices. The extension's hint ORs the
+   * phone with Custom:DND<ext>; writing only the AstDB flag left it BUSY after DND went off
+   * here, so the idle phone's hint (and every BLF lamp on it) read Busy. Best effort: the flag
+   * is what blocks calls.
+   */
+  private async syncDndDeviceState(ext: string, enabled: boolean): Promise<void> {
+    if (!/^[\w-]+$/.test(ext)) return;
+    const state = enabled ? 'BUSY' : 'NOT_INUSE';
+    let devices = [ext];
+    const resp = await this.sendAsync('Command', { Command: `database get AMPUSER/${ext} device` });
+    const line = resp ? commandOutputLines(resp).find((l) => l.startsWith('Value:')) : undefined;
+    const listed = (line ? line.slice('Value:'.length) : '').split('&').map((d) => d.trim()).filter((d) => /^[\w-]+$/.test(d));
+    if (listed.length) devices = listed;
+    const names = [`Custom:DND${ext}`, ...devices.map((d) => `Custom:DEVDND${d}`)];
+    for (const name of names) {
+      const r = await this.sendAsync('Setvar', { Variable: `DEVICE_STATE(${name})`, Value: state });
+      if (!r || !r.includes('Response: Success')) log.warning('DND: could not set %s to %s', name, state);
+    }
   }
 
   /** Hydrate `dnd` from AstDB (`database show DND`), both CLI reply shapes. */

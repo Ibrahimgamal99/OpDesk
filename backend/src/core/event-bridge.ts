@@ -244,7 +244,12 @@ export class AMIEventBridge {
         else if (callState === 'Ring') status = 'dialing';
         else status = 'in_call';
       } else if (statusCode === '0') status = 'idle';
-      else if (statusCode === '1' || statusCode === '2') status = 'in_call';
+      // Busy with no live call is not a call: the hint ORs the phone with Custom:DND<ext>,
+      // which *78 sets BUSY (and OpDesk turning DND off left BUSY), so an idle phone read
+      // "In Call" with nothing in Active Calls. A PJSIP phone on a call reads InUse (1), and
+      // its channel is in active_calls anyway.
+      else if (statusCode === '1') status = 'in_call';
+      else if (statusCode === '2') status = 'idle';
       else if (statusCode === '8') status = 'ringing';
       else if (statusCode === '4' || statusCode === '-1') status = 'unavailable';
       else if (statusCode === '16' || statusCode === '32') status = 'on_hold';
