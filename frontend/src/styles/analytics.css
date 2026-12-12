@@ -912,7 +912,7 @@
   .sidebar, .sidebar-backdrop, .header, .softphone-fab, .u-no-print,
   .ui-segmented, .ui-tabs, .an-tod { display: none !important; }
   .main-content { margin: 0 !important; padding: 0 !important; }
-  body { background: #fff !important; }
+  body { background: var(--print-paper) !important; }
   .card, .dcard { break-inside: avoid; box-shadow: none !important; }
   .an-panel { overflow: visible !important; }
 }
@@ -926,7 +926,7 @@
   .an-sticky-first td:first-child {
     position: sticky;
     inset-inline-start: 0;
-    z-index: 1;
+    z-index: var(--z-base);
     background: var(--bg-card);
   }
   .an-sticky-first thead th:first-child { background: var(--bg-secondary); }
