@@ -227,7 +227,7 @@ export class AMIEventBridge {
     for (const ext of monitor.monitored) {
       if (extSet !== null && !extSet.has(ext)) continue;
       const extData = monitor.extensions.get(ext) || {};
-      const callInfo = monitor.activeCalls.get(ext) || {};
+      const callInfo = monitor.displayCall(ext) || {};
       const statusCode = Object.prototype.hasOwnProperty.call(extData, 'Status') ? extData['Status'] : '-1';
       // A call entry outranks the device hint only when it describes a live channel:
       // crossRef creates a bare placeholder the moment someone dials this extension, and
@@ -283,11 +283,13 @@ export class AMIEventBridge {
     // Active calls, caller perspective only.
     const activeCalls: Record<string, unknown> = {};
     const callees = new Set<string>();
-    for (const [ext, info] of monitor.activeCalls) {
+    // What each extension shows: a call ringing in on top of an answered one leaves that one.
+    const shown = [...monitor.activeCalls.keys()].map((ext) => [ext, monitor.displayCall(ext)!] as const);
+    for (const [ext, info] of shown) {
       const caller = info['caller'] || '';
       if (caller && caller !== ext && isDigit(caller) && caller.length <= 5) callees.add(ext);
     }
-    for (const [ext, info] of monitor.activeCalls) {
+    for (const [ext, info] of shown) {
       if (extSet !== null && !extSet.has(ext)) continue;
       if (!truthy(info['channel']) || !isDigit(ext) || DIALPLAN_CTX.has(ext)) continue;
       // A key that is an outside number (a waiting queue caller) is bookkeeping, not a row.

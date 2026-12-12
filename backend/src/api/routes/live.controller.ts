@@ -79,7 +79,7 @@ export class LiveController {
       if (allowSet !== null && !allowSet.has(ext)) continue;
       const extData = monitor.extensions.get(ext) || {};
       // An `ended` entry only waits for its call's final hangup: the extension is free.
-      const callInfo = monitor.activeCalls.get(ext);
+      const callInfo = monitor.displayCall(ext);
       const live = !!callInfo && !callInfo['ended'];
       extensions.push({
         extension: ext,
@@ -130,7 +130,8 @@ export class LiveController {
     const allowed = liveExtensions(p as never);
     const own = String(p.extension ?? '').trim();
     const calls: Record<string, unknown> = {};
-    for (const [ext, info] of monitor.activeCalls) {
+    for (const ext of monitor.activeCalls.keys()) {
+      const info = monitor.displayCall(ext)!;
       if (allowed !== null && !allowed.includes(ext)) continue;
       if (p.presence_only && ext !== own) continue;
       if (info['ended']) continue;
