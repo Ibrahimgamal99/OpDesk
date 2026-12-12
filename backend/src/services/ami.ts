@@ -836,7 +836,8 @@ export class AMIExtensionsMonitor {
 
   /** Pick the best number to show for a call, in priority order. */
   displayNumber(info: CallInfo, ext: string): string {
-    for (const key of ['original_destination', 'caller', 'destination', 'exten', 'callerid']) {
+    // `transferred_to` first: after a transfer the call's original party is no longer on it.
+    for (const key of ['transferred_to', 'original_destination', 'caller', 'destination', 'exten', 'callerid']) {
       const v = info[key];
       if (v && v !== ext && meaningful(v)) return v;
     }
@@ -1085,9 +1086,10 @@ export class AMIExtensionsMonitor {
       });
       // A transfer changed who this extension talks to: the far end is the connected line now,
       // not the caller / number the call started with (which displayNumber would keep showing).
-      if (this.transferredExts.has(ext) && meaningful(connected) && connected !== ext) {
+      if (this.transferredExts.has(ext) && meaningful(connected) && connected !== ext && connected !== info['transferred_from']) {
         info['caller'] = connected;
         info['original_destination'] = connected;
+        if (info['transferred_to']) info['transferred_to'] = connected;
         delete info['queue_caller'];
       }
       // Python keyed by ext with "last channel wins"; keep that, except that the channel the
@@ -3391,6 +3393,23 @@ export class AMIExtensionsMonitor {
    * from Asterisk shortly after, so the Active Calls rows show the new far end and no leg the
    * transfer ended is left behind.
    */
+  /**
+   * The phone `ch` was moved to `to` (a blind transfer, or OpDesk's Redirect): from now on its
+   * extension's card names `to` as the far end, not the party the call started with.
+   * `from`, the extension that handed it over, is remembered so the resync after a transfer
+   * doesn't take its stale connected line for the new party.
+   */
+  noteTransferredTo(ch: string, to: string, from: string | null = null): void {
+    if (!ch || !meaningful(to) || !RE_DEVICE_CHANNEL.test(ch)) return;
+    const ext = extFromChannel(ch);
+    if (!ext || ext === to) return;
+    const info = this.callEntry(ext, ch, this.ch2linkedid.get(ch) || '', 'find');
+    if (!info || info['ended']) return;
+    info['transferred_to'] = to;
+    if (from && from !== ext) info['transferred_from'] = from;
+    log.info(`🔁 ${ext}: transferred, now with ${to}`);
+  }
+
   private onTransfer(p: AmiMessage): void {
     for (const ext of this.transferEventExts(p)) this.transferredExts.add(ext);
     log.info('📞 %s (%s): resyncing active calls', p['Event'] || 'Transfer', p['Result'] || 'no result');
@@ -3410,6 +3429,11 @@ export class AMIExtensionsMonitor {
   }
 
   evBlindTransfer(p: AmiMessage): void {
+    // The transferee now talks to the dialled destination. Its connected line can keep naming
+    // the transferer, who left (a transfer to an IVR, voicemail or other app sends none).
+    if (/success/i.test(p['Result'] || '')) {
+      this.noteTransferredTo(p['TransfereeChannel'] || '', p['Extension'] || '', extFromChannel(p['TransfererChannel'] || ''));
+    }
     this.onTransfer(p);
   }
 
@@ -3518,6 +3542,8 @@ export class AMIExtensionsMonitor {
     const resp = await this.sendAsync('Redirect', { Channel: ch, Exten: destination, Context: ctx, Priority: opts.priority || '1' });
     if (resp && resp.includes('Response: Success')) {
       log.info(`🔁 Transfer requested: ${ext} -> ${destination} in ${ctx} (channel ${ch})`);
+      // A Redirect raises no transfer event: the moved phone's card learns its new party here.
+      this.noteTransferredTo(ch, destination, opts.owner ?? null);
       return true;
     }
     log.error(`❌ Transfer failed for ${ext} -> ${destination}: ${dget(parse(resp || ''), 'Message', 'Unknown error')}`);
