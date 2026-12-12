@@ -7451,7 +7451,7 @@ a.btn { text-decoration: none; }
 .cl-qr-dot {
   width: 10px;
   height: 10px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: currentColor;
   flex-shrink: 0;
 }
@@ -7712,7 +7712,7 @@ a.btn { text-decoration: none; }
   padding: 0 var(--space-1);
   border-radius: var(--radius-round);
   background: var(--accent-primary);
-  color: var(--text-on-accent, #fff);
+  color: var(--text-on-accent);
   font-size: var(--text-xs);
   line-height: 1.25rem;
   text-align: center;

@@ -18,7 +18,8 @@ import { setRedactedAuditDetail } from '../src/core/audit';
 import { RawResponse } from '../src/api/respond';
 import { AUTH_POLICY } from '../src/api/routing';
 import { BrandingController } from '../src/api/routes/branding.controller';
-import { LOGO_MAX_BYTES, parseLogo } from '../src/services/branding';
+import * as dbm from '../src/db/db-manager';
+import { displayName, LOGO_MAX_BYTES, parseLogo } from '../src/services/branding';
 
 const ctl = new BrandingController();
 const req = (over: Record<string, unknown> = {}) => ({ params: {}, query: {}, body: {}, ...over }) as never;
@@ -100,5 +101,18 @@ describe('GET /api/branding/logo', () => {
     });
     const stale = (await ctl.getLogo(req({ query: { v: 'old' } }))) as RawResponse;
     expect(stale.init.headers).toMatchObject({ 'Cache-Control': 'no-cache' });
+  });
+});
+
+describe('displayName (exported files)', () => {
+  test('the brand name, cleaned; OpDesk when none is set', async () => {
+    expect(await displayName()).toBe('OpDesk');
+    store.BRAND_NAME = '  Acme\tSupport ';
+    expect(await displayName()).toBe('Acme Support');
+  });
+
+  test('a failing read never fails the export', async () => {
+    (dbm.getSetting as jest.Mock).mockRejectedValueOnce(new Error('db down'));
+    expect(await displayName()).toBe('OpDesk');
   });
 });

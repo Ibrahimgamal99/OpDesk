@@ -32,6 +32,11 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     setState(b);
     applyBranding(b);
     syncI18n(displayName(b));
+    // The service worker keeps its own copy for notifications shown with no tab open
+    // (public/sw.js): have it refresh. Best-effort; no worker, no harm.
+    navigator.serviceWorker?.ready
+      .then((reg) => reg.active?.postMessage({ type: 'opdesk:branding-changed' }))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {

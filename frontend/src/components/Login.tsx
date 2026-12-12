@@ -65,12 +65,17 @@ export function Login({ onSuccess }: Props) {
             <FormField label={t('login.extensionLabel')} htmlFor="login-user">
               <input
                 id="login-user"
+                aria-label={t('login.extensionLabel')}
+                aria-invalid={!!error}
                 type="text"
                 className="form-input"
                 placeholder={t('login.extensionPlaceholder')}
                 value={login}
                 onChange={(e) => setLogin(e.target.value)}
                 autoComplete="username"
+                // The sign-in screen has one task and this is its first field: starting the
+                // caret here is what people expect, and nothing on the page is skipped over.
+                // eslint-disable-next-line jsx-a11y/no-autofocus
                 autoFocus
                 disabled={loading}
               />
@@ -80,6 +85,8 @@ export function Login({ onSuccess }: Props) {
             <FormField label={t('fields.password')} htmlFor="login-password">
               <input
                 id="login-password"
+                aria-label={t('fields.password')}
+                aria-invalid={!!error}
                 type="password"
                 className="form-input"
                 placeholder={t('fields.password')}

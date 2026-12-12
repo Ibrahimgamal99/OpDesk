@@ -94,6 +94,10 @@
   --header-height: 56px;
   --content-max:   1320px;
 
+  /* ─── Print ───────────────────────────────────── */
+  /* Paper is white whatever theme is on screen; a printed report drops the canvas. */
+  --print-paper: #ffffff;
+
   /* ─── Control geometry ────────────────────────────
      The shared size of every control that can sit on a filter row: the search
      field, a `md` Dropdown trigger, the date-range trigger. Named because
