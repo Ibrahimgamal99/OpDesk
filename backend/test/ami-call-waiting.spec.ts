@@ -185,6 +185,35 @@ test('the second call is answered and ends first: the card goes back to the firs
   expect(m.activeCalls.has('1001')).toBe(false);
 });
 
+test('a DialEnd that comes after the rejected leg is gone leaves the call in progress alone', async () => {
+  const { m, ev, card } = setup();
+  await callAInProgress(ev);
+  await callBRings(ev);
+  // The leg's Hangup first, the Dial's DialEnd after: 1001's entry is call A again by then.
+  await ev({ Event: 'Hangup', Channel: 'PJSIP/1001-0000000d', Uniqueid: '3100.2', Linkedid: B, Cause: '17' });
+  await ev({ Event: 'DialEnd', Channel: 'PJSIP/trunk-0000000c', Uniqueid: B, Linkedid: B, DestChannel: 'PJSIP/1001-0000000d', DestUniqueid: '3100.2', DestExten: '1001', DialStatus: 'BUSY' });
+  expect(m.activeCalls.get('1001')).toMatchObject({ channel: 'PJSIP/1001-0000000a', linkedid: A });
+  expect(m.activeCalls.get('1001')?.dialstatus).not.toBe('BUSY');
+  await ev({ Event: 'Hangup', Channel: 'PJSIP/trunk-0000000c', Uniqueid: B, Linkedid: B, Cause: '16' });
+  expect(card()).toEqual({ status: 'in_call', talking_to: '1002' });
+
+  // A's own hangup still finds it: nothing is left behind to show a call that is over.
+  await callAEnds(ev);
+  expect(m.activeCalls.has('1001')).toBe(false);
+  expect(card().status).toBe('idle');
+});
+
+test('a queue ringing an agent who is talking sets the call in progress aside', async () => {
+  const { m, ev, card } = setup();
+  await callAInProgress(ev);
+  await ev({ Event: 'AgentCalled', Queue: '800', Interface: 'PJSIP/1001', DestChannel: 'PJSIP/1001-0000000e', CallerIDNum: '0790000000', Linkedid: '3200.1' });
+  expect(m.activeCalls.get('1001')).toMatchObject({ caller: '0790000000' });
+  // Call A, untouched by the queue caller.
+  expect(m.heldCalls.get('1001')).toEqual([expect.objectContaining({ channel: 'PJSIP/1001-0000000a', linkedid: A })]);
+  expect(m.heldCalls.get('1001')![0].caller).toBeUndefined();
+  expect(card()).toEqual({ status: 'in_call', talking_to: '1002' });
+});
+
 /** A Status reply listing these channels (Up), as syncActiveCalls / pruneStaleCalls read it. */
 function statusReply(m: AMIExtensionsMonitor, channels: Array<[string, string]>) {
   jest.spyOn(m, 'sendActionWithEvents').mockResolvedValue([

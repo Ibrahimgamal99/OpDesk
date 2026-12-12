@@ -672,6 +672,34 @@ export class AMIExtensionsMonitor {
     return held;
   }
 
+  /**
+   * The entry of `ext`'s call that an event on channel `ch` (Linkedid `lid`) is about: a call
+   * held aside on that channel or Linkedid, else the active entry when it is that call (or
+   * nothing says otherwise). When the active entry is another call in progress, `find`
+   * returns null (a late event of a call already set aside or over must not write into it),
+   * `touch` too, and `start` (a new call reaching the extension) sets that call aside and
+   * returns a fresh entry. `touch` and `start` create the entry when there is none.
+   */
+  callEntry(ext: string, ch: string, lid: string, mode: 'find' | 'touch' | 'start'): CallInfo | null {
+    const held = this.heldCalls.get(ext)?.find((h) => (h['channel'] ?? null) === ch || (!!lid && h['linkedid'] === lid));
+    if (held) return held;
+    const info = this.activeCalls.get(ext);
+    if (info && this.isOtherCallInProgress(info, lid, ch)) {
+      if (mode !== 'start') return null;
+      this.holdAside(ext, info);
+      const fresh: CallInfo = {};
+      this.activeCalls.set(ext, fresh);
+      return fresh;
+    }
+    if (info || mode === 'find') return info ?? null;
+    return this.callInfo(ext);
+  }
+
+  /** The Linkedid an event belongs to: its own field, else the one tracked for its channel. */
+  private lidOf(p: AmiMessage, ch: string): string {
+    return p['Linkedid'] || this.ch2linkedid.get(ch) || '';
+  }
+
   /** The latest call held aside for `ext` that is still up, removed from the list. */
   private restoreHeld(ext: string): CallInfo | null {
     const list = this.heldCalls.get(ext);
@@ -2164,8 +2192,8 @@ export class AMIExtensionsMonitor {
 
     if (meaningful(callerid)) this.chCallerid.set(ch, callerid);
 
-    if (ext) {
-      const info = this.callInfo(ext);
+    const info = ext ? this.callEntry(ext, ch, this.lidOf(p, ch), 'touch') : null;
+    if (ext && info) {
       // An extension's own leg changing its caller ID to another number is the outbound route
       // writing the number the trunk will send (1059 becomes 4550), not somebody calling 1059:
       // the incoming party never arrives as CallerIDNum on the called endpoint's own channel.
@@ -2194,8 +2222,8 @@ export class AMIExtensionsMonitor {
     const conn = dget(p, 'ConnectedLineNum', '');
     const ext = this.resolveExt(ch);
     if (!ext || conn === ext || !meaningful(conn)) return;
-    const info = this.activeCalls.get(ext);
-    if (info === undefined || info['ended']) return;
+    const info = this.callEntry(ext, ch, this.lidOf(p, ch), 'find');
+    if (!info || info['ended']) return;
     info['destination'] = conn;
     if (!('original_destination' in info)) info['original_destination'] = conn;
   }
@@ -2225,7 +2253,8 @@ export class AMIExtensionsMonitor {
     const destch = dget(p, 'DestChannel', '');
     this.learnTech(destch);
 
-    const info = this.callInfo(ext);
+    const lid = this.lidOf(p, ch);
+    const info = this.callEntry(ext, ch, lid, 'start')!;
     info['channel'] = ch;
     if (!('state' in info)) info['state'] = 'Dialing';
     info['destchannel'] = destch;
@@ -2256,7 +2285,8 @@ export class AMIExtensionsMonitor {
     // Track the destination extension's channel (internal extensions only)
     const destExt = destch ? extFromChannel(destch) : null;
     if (destExt && !DIALPLAN_CTX.has(destExt)) {
-      const destInfo = this.callInfo(destExt);
+      // The callee's entry for THIS call: an extension already talking keeps its call aside.
+      const destInfo = this.callEntry(destExt, destch, lid, 'start')!;
       destInfo['channel'] = destch;
       if (!('state' in destInfo)) destInfo['state'] = 'Ringing';
       destInfo['caller'] = callerNum;
@@ -2299,8 +2329,9 @@ export class AMIExtensionsMonitor {
       }
     }
 
+    const lid = this.lidOf(p, ch);
     if (ext) {
-      const info = this.activeCalls.get(ext);
+      const info = this.callEntry(ext, ch, lid, 'find');
       if (info && truthyObj(info)) {
         // ANSWER always wins; never let a later CANCEL overwrite it.
         const current = pyStr(dget(info, 'dialstatus', '')).toUpperCase();
@@ -2316,7 +2347,9 @@ export class AMIExtensionsMonitor {
     let destExt = destch ? extFromChannel(destch) : null;
     if (!destExt && meaningful(destexten) && isdigit(destexten) && destexten.length <= 5) destExt = destexten;
     if (destExt) {
-      const destInfo = this.activeCalls.get(destExt);
+      // This call's entry only: once the callee's leg is over, the extension's entry may be
+      // the call it is still talking on, which a late DialEnd must not re-point at the dead leg.
+      const destInfo = this.callEntry(destExt, destch, lid, 'find');
       // An ended entry's channel is gone: a late DialEnd must not map it back to life.
       if (destInfo && truthyObj(destInfo) && !destInfo['ended']) {
         if (destch) {
@@ -2384,8 +2417,8 @@ export class AMIExtensionsMonitor {
     const ext = this.resolveExt(ch);
     const state = p['ChannelStateDesc'] || dget(p, 'ChannelState', '');
 
-    if (ext) {
-      const info = this.callInfo(ext);
+    const info = ext ? this.callEntry(ext, ch, this.lidOf(p, ch), 'touch') : null;
+    if (ext && info) {
       info['state'] = state;
       if (state === 'Up' && 'answer_time' in info && info['answer_time'] === null) info['answer_time'] = new Date();
       if (!('start_time' in info)) {
@@ -2503,8 +2536,8 @@ export class AMIExtensionsMonitor {
     }
     if (!DIALED_VARS.has(variable.toUpperCase())) return;
     const ext = this.resolveExt(ch);
-    if (ext && val && val !== ext && meaningful(val)) {
-      const info = this.callInfo(ext);
+    const info = ext && val && val !== ext && meaningful(val) ? this.callEntry(ext, ch, this.lidOf(p, ch), 'touch') : null;
+    if (info) {
       if (!info['original_destination']) {
         info['original_destination'] = val;
         info['exten'] = val;
@@ -2729,7 +2762,8 @@ export class AMIExtensionsMonitor {
 
     const agentExt = this.agentExtOf(agentMember, agentChannel);
     if (!agentExt) return;
-    const agentInfo = this.callInfo(agentExt);
+    // A queue ringing an agent who is talking (ringinuse) is a new call: theirs steps aside.
+    const agentInfo = this.callEntry(agentExt, agentChannel, linkedid || this.ch2linkedid.get(agentChannel) || '', 'start')!;
     if (meaningful(callerid)) {
       agentInfo['caller'] = callerid;
       agentInfo['queue_caller'] = callerid;
@@ -2755,7 +2789,7 @@ export class AMIExtensionsMonitor {
 
     const agentExt = this.agentExtOf(agentMember, agentChannel);
     if (agentExt) {
-      const agentInfo = this.activeCalls.get(agentExt);
+      const agentInfo = this.callEntry(agentExt, agentChannel, linkedid || this.ch2linkedid.get(agentChannel) || '', 'find');
       if (agentInfo && truthyObj(agentInfo)) {
         agentInfo['dialstatus'] = 'ANSWER';
         agentInfo['queue_answered'] = true;
