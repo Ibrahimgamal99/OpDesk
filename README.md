@@ -40,7 +40,9 @@ A real-time operator panel for **Asterisk PBX** (Issabel 5 / FreePBX 16 and 17),
 - **REST API**: scoped API keys for live state, call history and analytics, plus click-to-call and softphone account lookup. → [reference](docs/api/endpoints.md)
 - **Logs**: a live AMI event console, SIP trace, CRM delivery log, and an **audit log** of every change made through the UI or API.
 
-**Interface**: English, Arabic (RTL), Spanish, Portuguese and Ukrainian; light and dark themes; works on phones.
+**Interface**
+- **Languages and themes**: English, Arabic (RTL), Persian (RTL), Spanish, Portuguese and Ukrainian; light and dark themes; works on phones.
+- **Branding**: put your own product name, tagline, logo and brand color on the header, the sign-in page and the browser tab. One color is turned into readable shades for both themes. → [guide](docs/guides/configuration.md#branding)
 
 ---
 
@@ -71,6 +73,10 @@ A real-time operator panel for **Asterisk PBX** (Issabel 5 / FreePBX 16 and 17),
 | Mobile Wake settings | Agent adherence | Supervisor adds an agent |
 |---|---|---|
 | [![Mobile Wake settings](screenshots/mobile_wake.png)](screenshots/mobile_wake.png) | [![Agent adherence](screenshots/adherence.png)](screenshots/adherence.png) | [![Supervisor adds an agent](screenshots/supervisor_teams.png)](screenshots/supervisor_teams.png) |
+
+| Branding settings | Branded sign-in |
+|---|---|
+| [![Branding settings](screenshots/branding.png)](screenshots/branding.png) | [![Branded sign-in](screenshots/branded_login.png)](screenshots/branded_login.png) |
 
 ---
 
@@ -193,7 +199,7 @@ flowchart LR
 | Guide | What it covers |
 |---|---|
 | [Installation](docs/guides/installation.md) | Supported systems (Issabel 5, FreePBX 16/17), ports and Apache, native and Docker installs, running, updating, troubleshooting. |
-| [Configuration](docs/guides/configuration.md) | `backend/.env`, the Settings page, roles and visibility, audit log, debugging. |
+| [Configuration](docs/guides/configuration.md) | `backend/.env`, the Settings page (including branding), roles and visibility, audit log, debugging. |
 | [Mobile softphone](docs/guides/mobile-push.md) | QR sign-in, RFC 8599 wake-up, Firebase and APNs setup. |
 | [Analytics](docs/guides/analytics.md) | Every KPI, how it is computed, and how to tune it. |
 | [API overview](docs/api/overview.md) · [Endpoints](docs/api/endpoints.md) | Authentication, API keys and scopes, and every endpoint. |

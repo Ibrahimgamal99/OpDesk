@@ -35,10 +35,11 @@ returned masked as `********`. Saving the form with the mask unchanged keeps the
 
 ## Settings page
 
-**Settings** in the sidebar (admins and supervisors; **API Keys** is admin-only) has these sub-tabs:
+**Settings** in the sidebar (admins and supervisors; **Branding** and **API Keys** are admin-only) has these sub-tabs:
 
 | Sub-tab | What it configures |
 |---|---|
+| **Branding** | The product name, tagline, logo and brand color shown in the header, on the sign-in page and in the browser tab. See [Branding](#branding). |
 | **Integrations / CRM** | CRM URL and credentials (API key, Basic, Bearer or OAuth2), which call fields to push, wire key names, outcome remapping, duration format, direction filters, contact lookup, and a connection test. See [webhooks.md](../api/webhooks.md) and [contact-lookup.md](../api/contact-lookup.md). |
 | **API Keys** | Machine-to-machine credentials, their scopes and an optional **Limit to** (groups, queues, extensions). See [overview.md](../api/overview.md#2-api-keys-machines). |
 | **QoS** | RTP quality reporting into the CDR `userfield`. |
@@ -50,6 +51,35 @@ returned masked as `********`. Saving the form with the mask unchanged keeps the
 | **Audit log** (admins, under **Logs**) | Who did what, and when: every create, update and delete made through the API; a supervisor or admin changing someone else's status (break, Available, queues, DND); listen, whisper and barge, hang-up, transfer, take-over and queue pause/login on someone else's extension, whether allowed or refused; every recording played or downloaded; every CSV/XLSX export; and every refused request (`403`). Filterable by action, entity, user and date. Entries are kept 365 days by default (the **Keep N days** picker on the page sets `AUDIT_RETENTION_DAYS`); older ones are removed nightly. |
 
 Settings changes apply **live**, with no restart.
+
+### Branding
+
+**Settings → General → Branding** (admins only) replaces what people see, and nothing else:
+the backend, the database, log lines and the Asterisk files OpDesk writes keep the OpDesk
+name. Every field is optional; leaving one empty keeps the default, so an install that never
+sets branding looks exactly as before.
+
+| Field | Where it shows | Notes |
+|---|---|---|
+| **Product name** | Header, sign-in page, browser tab title, and sentences that name the product (*"Sign in to …"*, *"Current … password"*) in every language. | Up to 40 characters. Empty: **OpDesk**. |
+| **Tagline** | The line under the name in the header and on the sign-in page. | Up to 80 characters, the same text in every language. Empty: the translated default (*"Asterisk PBX real-time monitor"*). |
+| **Logo** | Header, sign-in card and the browser tab icon. | A square image: PNG, JPEG, WebP or SVG. The page scales raster images to 256 × 256 before saving; the stored logo must fit in 45 KB, so a large SVG is refused. |
+| **Brand color** | Buttons, links, focus rings, selected items and brand gradients, in both themes. | Pick a preset or any hex color. **Default** goes back to the built-in blue. |
+
+**How the color is applied.** One color is turned into the full accent set (hover, pressed and
+tint shades) separately for the dark and the light theme. If the color would be hard to read
+as text on that theme's cards (below 4.5:1 contrast), it is made lighter on the dark theme or
+darker on the light theme until it reads; the page says so when that happens. Status, chart
+and call-direction colors are not brand colors and never change, so a red brand does not make
+calls look failed.
+
+**When people see it.** The admin who saves sees it at once. Everyone else gets it the next time
+a page loads, including the sign-in page, which reads it before anyone signs in. Each browser
+caches the last branding it saw and applies it before the page draws, so a reload never
+flashes the default look.
+
+Branding is stored as four rows in the `OpDesk_settings` table (`BRAND_NAME`,
+`BRAND_TAGLINE`, `BRAND_COLOR`, `BRAND_LOGO`). **Reset to defaults** on the page clears all four.
 
 ## Users, roles and teams
 
