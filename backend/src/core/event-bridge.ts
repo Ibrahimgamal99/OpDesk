@@ -235,7 +235,10 @@ export class AMIEventBridge {
       // phone) that placeholder would pin the card on "In Call" while the hint says Idle.
       // An `ended` entry (its channel is gone; kept for the call's final-hangup push, as a
       // ring-all leg the ACD cancelled is) leaves the card to the hint as well.
-      const callLive = truthy(callInfo['channel']) && !truthy(callInfo['ended']);
+      // A Down channel (just created, or tearing down) is not a call yet: Active Calls skips
+      // it too, so the card and the row agree.
+      const callLive = truthy(callInfo['channel']) && !truthy(callInfo['ended'])
+        && strip(callInfo['state']).toLowerCase() !== 'down';
       const callState = callLive ? strip(callInfo['state']) : '';
       let status: string;
       if (callLive) {
@@ -282,22 +285,29 @@ export class AMIEventBridge {
 
     // Active calls, caller perspective only.
     const activeCalls: Record<string, unknown> = {};
-    const callees = new Set<string>();
     // What each extension shows: a call ringing in on top of an answered one leaves that one.
     const shown = [...monitor.activeCalls.keys()].map((ext) => [ext, monitor.displayCall(ext)!] as const);
-    for (const [ext, info] of shown) {
-      const caller = info['caller'] || '';
-      if (caller && caller !== ext && isDigit(caller) && caller.length <= 5) callees.add(ext);
-    }
+    // Pass 1: every entry this viewer may see as a row.
+    const candidates = new Map<string, CallInfo>();
     for (const [ext, info] of shown) {
       if (extSet !== null && !extSet.has(ext)) continue;
       if (!truthy(info['channel']) || !isDigit(ext) || DIALPLAN_CTX.has(ext)) continue;
-      // A key that is an outside number (a waiting queue caller) is bookkeeping, not a row.
-      if (!monitor.monitored.has(ext) && !(ext.length >= 3 && ext.length <= 5)) continue;
-      if (callees.has(ext)) continue;
+      // Rows are for this PBX's extensions. A key that is an outside number (a waiting queue
+      // caller), a DID or a trunk is bookkeeping, whatever its length. Before the extension
+      // list is loaded, fall back to the 3-5 digit rule.
+      if (monitor.monitored.size ? !monitor.monitored.has(ext) : !(ext.length >= 3 && ext.length <= 5)) continue;
       const state = strip(info['state']);
       if (state && state.toLowerCase() === 'down') continue;
       if (truthy(info['ended'])) continue;
+      candidates.set(ext, info);
+    }
+    // Pass 2: an internal call shows once, from the caller's row, but only when that row is
+    // in this view; a supervisor whose group has the callee and not the caller sees the
+    // callee's row. Two entries naming each other (seen after transfers) both stay.
+    for (const [ext, info] of candidates) {
+      const caller = String(info['caller'] || '');
+      const callerRow = caller && caller !== ext ? candidates.get(caller) : undefined;
+      if (callerRow && String(callerRow['caller'] || '') !== ext) continue;
       activeCalls[ext] = this.formatCallInfo(ext, info);
     }
 

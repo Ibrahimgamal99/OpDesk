@@ -143,6 +143,22 @@ export async function getExtensionsFromDb(): Promise<string[] | null> {
 }
 
 /**
+ * FreePBX / Issabel trunk channel names (asterisk.trunks.channelid), so a trunk named with
+ * digits only is never read as an extension. null when they cannot be read.
+ */
+export async function getTrunkNamesFromDb(): Promise<string[] | null> {
+  try {
+    return await withConnection(async (conn) => {
+      const rows = await query("SELECT channelid FROM trunks WHERE COALESCE(channelid, '') <> ''", [], conn);
+      return rows.map((r) => String(r.channelid));
+    }, 'pbx');
+  } catch (e) {
+    log.warning('⚠️  Could not read the trunk list: %s', e);
+    return null;
+  }
+}
+
+/**
  * Does this extension exist in the PBX (asterisk.users or asterisk.devices)?
  * null when the read fails, so a caller never mistakes an outage for "not provisioned".
  */

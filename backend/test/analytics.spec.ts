@@ -219,6 +219,32 @@ const call = (over: Record<string, unknown>) => ({
   disposition: 'ANSWERED', status: 'ANSWERED', extension: '201', call_type: 'IN', app: 'queue', linkedid: 'L1', ...over,
 });
 
+describe('one status per call on every page', () => {
+  it.each([
+    ['overview', () => A.computeExecutiveKpis('2026-10-05', '2026-10-05', {})],
+    ['trend', () => A.computeVolumeSeries('2026-10-05', '2026-10-05')],
+    ['agent performance', () => A.computeAgentPerformance('2026-10-05', '2026-10-05', {})],
+    ['extension report', () => A.computeExtensionReport('2026-10-05', '2026-10-05')],
+    ['drilldown', () => A.computeDrilldown('2026-10-05', '2026-10-05', {})],
+    ['call mix', () => A.computeCallMix('2026-10-05', '2026-10-05')],
+  ])('%s reads statuses with CEL, as Call History does', async (_name, run) => {
+    settings();
+    mocked(callLog).mockReset();
+    mocked(callLog).mockResolvedValue([call({})]);
+    await run();
+    expect(mocked(callLog).mock.calls.length).toBeGreaterThan(0);
+    for (const [opts] of mocked(callLog).mock.calls) expect(opts).toMatchObject({ outcomes: true });
+  });
+
+  it('Failed counts the CEL status too', () => {
+    const k = A.computeVolumeKpis([
+      call({ call_type: 'OUT', status: 'NETWORK_ERROR', talk: 0 }),
+      call({ call_type: 'OUT', status: 'FAILURE', talk: 0 }),
+    ]);
+    expect((k.outbound as Record<string, unknown>).failed_calls).toBe(2);
+  });
+});
+
 describe('executive KPIs', () => {
   const FCR_ON = { window_days: 7, short_abandon_secs: 5, callback_window_hours: 24 };
 

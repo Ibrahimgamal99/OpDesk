@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { NOT_TALKED, TALKED, useOpenCalls, type CallFilter } from '../lib/callExplore';
+import { FAILED, NOT_TALKED, TALKED, useOpenCalls, type CallFilter } from '../lib/callExplore';
 import {
   CheckCircle2, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, Timer, UserCheck,
 } from 'lucide-react';
@@ -159,7 +159,7 @@ function directionFromCalls(calls: CallLogRecord[], withTalk = false): Direction
     outcomes: withTalk ? {
       noAnswer: calls.filter((c) => statusOf(c) === 'UNANSWERED').length,
       busy: calls.filter((c) => statusOf(c) === 'BUSY').length,
-      failed: calls.filter((c) => statusOf(c) === 'FAILURE').length,
+      failed: calls.filter((c) => FAILED.includes(statusOf(c))).length,
     } : undefined,
   };
 }
@@ -335,7 +335,7 @@ export function DirectionCards({ figures: f, previous: p, periodLabel, exploreSc
         periodParts={o ? [
           { label: callStatusLabel(t, 'UNANSWERED'), n: o.noAnswer, onClick: opener({ direction: 'OUT', status: 'UNANSWERED' }) },
           { label: callStatusLabel(t, 'BUSY'), n: o.busy, onClick: opener({ direction: 'OUT', status: 'BUSY' }) },
-          { label: callStatusLabel(t, 'FAILURE'), n: o.failed, onClick: opener({ direction: 'OUT', status: 'FAILURE' }) },
+          { label: callStatusLabel(t, 'FAILURE'), n: o.failed, onClick: opener({ direction: 'OUT', status: FAILED }) },
         ] : []}
         metrics={withOpen('OUT', outboundMetrics)}
       />

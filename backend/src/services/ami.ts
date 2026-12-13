@@ -29,6 +29,7 @@
 
 import { env } from '../core/config';
 import { extFromInterface } from '../core/member-interface';
+import { isTrunkChannel, isTrunkName } from '../core/pbx-trunks';
 import { getLogger, pyStr } from '../core/logger';
 import { createTask, isoformat, monotonic, pyInt, sleep } from '../core/py';
 import * as dbm from '../db/db-manager';
@@ -237,11 +238,19 @@ export function meaningful(value: unknown): boolean {
   return true;
 }
 
-/** Extract extension from channel like PJSIP/110-0000001a -> '110'. */
+/**
+ * Extract extension from channel like PJSIP/110-0000001a -> '110'. A leg on one of the
+ * PBX's trunks names no extension, even when the trunk is named with digits (SIP/4321-...).
+ */
 export function extFromChannel(channel: string | null | undefined): string | null {
-  if (!channel) return null;
+  if (!channel || isTrunkChannel(channel)) return null;
   const m = RE_EXT_FROM_CHANNEL.exec(channel);
   return m ? m[1] : null;
+}
+
+/** A phone's channel (PJSIP/201-...), never a leg on a trunk named with digits. */
+function isDeviceChannel(ch: string): boolean {
+  return RE_DEVICE_CHANNEL.test(ch) && !isTrunkChannel(ch);
 }
 
 /** Format a duration (seconds) to HH:MM:SS, or MM:SS when under an hour. */
@@ -634,6 +643,12 @@ export class AMIExtensionsMonitor {
   // ------------------------------------------------------------------
   // Call-info helpers
   // ------------------------------------------------------------------
+  /** One of this PBX's extensions: the loaded list when there is one, else the old 3-5 digit rule. */
+  isOwnExt(n: unknown): n is string {
+    const s = pyStr(n ?? '');
+    return this.monitored.size ? this.monitored.has(s) : isExtNumber(s);
+  }
+
   /** Get or create the active_calls entry for *ext*. */
   callInfo(ext: string): CallInfo {
     let info = this.activeCalls.get(ext);
@@ -1101,7 +1116,7 @@ export class AMIExtensionsMonitor {
         if (prev) newHeld.set(ext, [...(newHeld.get(ext) ?? []), prev]);
         newActive.set(ext, info);
       }
-      if ((state || 'Up') === 'Up' && RE_DEVICE_CHANNEL.test(ch)) newAnswered.set(ch, ext);
+      if ((state || 'Up') === 'Up' && isDeviceChannel(ch)) newAnswered.set(ch, ext);
       const linkedid = cur['Linkedid'] || '';
       if (linkedid && !info['linkedid']) info['linkedid'] = linkedid;
       if (linkedid) {
@@ -1311,7 +1326,7 @@ export class AMIExtensionsMonitor {
    */
   private phoneLeftLocalCall(ext: string, ch: string, info: CallInfo, linkedid: string): boolean {
     if (info['ended'] || !linkedid || info['linkedid'] !== linkedid) return false;
-    const isPhone = (c: string) => RE_DEVICE_CHANNEL.test(c) && extFromChannel(c) === ext;
+    const isPhone = (c: string) => isDeviceChannel(c) && extFromChannel(c) === ext;
     const entryCh = pyStr(info['channel'] ?? '');
     if (!isPhone(ch) || !entryCh || entryCh === ch || isPhone(entryCh)) return false;
     for (const c of this.ch2ext.keys()) {
@@ -1984,11 +1999,12 @@ export class AMIExtensionsMonitor {
     // Whether a channel-specific path below pushed this call from an extension's side; the
     // Linkedid sweep at the end only covers a call nothing else pushed.
     let extensionPushed = false;
-    const pushes = (pushExt: string | null) => isExtNumber(pushExt) && !this.queues.has(pushExt);
+    const pushes = (pushExt: string | null) =>
+      this.isOwnExt(pushExt) && !isTrunkName(pushExt) && !this.queues.has(pushExt);
 
     // Trunk/system channels are not call participants.
-    const isTrunkChannel = ch.startsWith('PJSIP/asterisk-') || ch.startsWith('SIP/asterisk-');
-    if (isTrunkChannel && isFinalHangup) {
+    const isSystemTrunk = ch.startsWith('PJSIP/asterisk-') || ch.startsWith('SIP/asterisk-');
+    if (isSystemTrunk && isFinalHangup) {
       log.debug(`⏸️ Skipping CRM send for trunk channel ${ch} - CRM should be sent from agent/extension perspective`);
       isFinalHangup = false;
     }
@@ -2341,7 +2357,7 @@ export class AMIExtensionsMonitor {
     }
     // The party dialling: an inbound trunk leg is keyed by the DID it came in on, but the
     // callee's caller is the outside number on that leg.
-    const callerNum: string = !isExtNumber(ext) && meaningful(info['caller']) && info['caller'] !== ext ? info['caller'] : ext;
+    const callerNum: string = !this.isOwnExt(ext) && meaningful(info['caller']) && info['caller'] !== ext ? info['caller'] : ext;
     if (dialed) {
       info['exten'] = dialed;
       if (!('original_destination' in info)) info['original_destination'] = dialed;
@@ -2491,7 +2507,7 @@ export class AMIExtensionsMonitor {
         info['start_time'] = new Date();
         info['answer_time'] = null;
       }
-      if (state === 'Up' && RE_DEVICE_CHANNEL.test(ch)) this.answeredCh.set(ch, ext);
+      if (state === 'Up' && isDeviceChannel(ch)) this.answeredCh.set(ch, ext);
     }
     // Agent and carrier legs alike (a trunk channel names no extension).
     if (state === 'Up') this.noteLegUp(ch);
@@ -3400,7 +3416,7 @@ export class AMIExtensionsMonitor {
    * doesn't take its stale connected line for the new party.
    */
   noteTransferredTo(ch: string, to: string, from: string | null = null): void {
-    if (!ch || !meaningful(to) || !RE_DEVICE_CHANNEL.test(ch)) return;
+    if (!ch || !meaningful(to) || !isDeviceChannel(ch)) return;
     const ext = extFromChannel(ch);
     if (!ext || ext === to) return;
     const info = this.callEntry(ext, ch, this.ch2linkedid.get(ch) || '', 'find');
