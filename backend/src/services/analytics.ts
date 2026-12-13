@@ -26,8 +26,9 @@ import { inScopeAt, isUnbounded, periodsOf, type Period } from '../core/scope';
 import { dateIso, floorDiv, isoformat, mysqlDatetime, pyInt, pyMod, pyRound, sleep, truthy } from '../core/py';
 import { execute, placeholders, query, queryOne, withTransaction, type Params, type Row } from '../db/pool';
 import * as dbm from '../db/db-manager';
+import { cdrChannelExt } from '../db/manager/pbx';
 import { ANSWERED, BUSY, CALL_OUTCOMES, callStatus, FAILURE, MISSED, NETWORK_ERROR, UNANSWERED } from './call-outcomes';
-import { callLog, classifyCdrDirection, mapCallOutcome } from './call-log';
+import { callLog, mapCallOutcome } from './call-log';
 import { shiftResetMinutes } from './agent-state';
 
 const log = getLogger('analytics');
@@ -175,8 +176,11 @@ function inc<K>(m: Map<K, number>, k: K, by = 1): void {
 // Scope and date helpers
 // ---------------------------------------------------------------------------
 
-/** The answering agent's extension, from the last leg's destination channel. */
-export const AGENT_EXT_EXPR = "SUBSTRING_INDEX(SUBSTRING_INDEX(last_leg.dstchannel, '-', 1), '/', -1)";
+/**
+ * The answering agent's extension, from the last leg's destination channel: PJSIP/201-... and
+ * Local/201@from-queue-...;1 both give 201 (cutting at '-' alone gave '201@from').
+ */
+export const AGENT_EXT_EXPR = cdrChannelExt('last_leg.dstchannel');
 
 // ---------------------------------------------------------------------------
 // What counts as an inbound queue call
@@ -521,152 +525,6 @@ export async function runQueueCdr(dateFrom: string, dateTo: string, extraSql = '
     log.error('analytics: CDR query error: %s', e);
     throw e;
   }
-}
-
-// ---------------------------------------------------------------------------
-// All-call CDR query — includes queue, outbound, and internal calls
-// ---------------------------------------------------------------------------
-// The public reports read the Call History data source (call-log.ts) instead; these stay
-// for callers that want the raw two-leg join with direction classified the same way.
-
-export const CALLER_EXT_EXPR = "SUBSTRING_INDEX(SUBSTRING_INDEX(first_leg.channel, '-', 1), '/', -1)";
-
-/**
- * Build CDR SQL for ALL calls (queue + outbound + internal). Includes the extra fields
- * (lastapp, dcontext, channel, dstchannel) the direction classifier reads. Caller must
- * supply 6 base date params + extra params.
- */
-export function allCdrSql(extraSql = ''): string {
-  return `
-    SELECT
-        first_leg.calldate,
-        first_leg.src,
-        first_leg.dst                   AS dst,
-        first_leg.duration              AS total_dur,
-        ${LAST_LEG_BILLSEC_SQL}         AS billsec,
-        ${LAST_LEG_DISPOSITION_SQL}     AS disposition,
-        GREATEST(CASE
-            WHEN ${queueLegSql('first_leg')} AND ${ANSWERED_SQL}
-            THEN first_leg.duration - last_leg.billsec
-            WHEN ${queueLegSql('first_leg')}
-            THEN first_leg.duration
-            ELSE 0
-        END, 0)                         AS wait_secs,
-        ${AGENT_EXT_EXPR}              AS agent_ext,
-        ${CALLER_EXT_EXPR}             AS caller_ext,
-        first_leg.lastapp               AS lastapp,
-        first_leg.dcontext              AS dcontext,
-        first_leg.channel               AS channel,
-        last_leg.dstchannel             AS dstchannel,
-        first_leg.linkedid
-    FROM
-        (
-            SELECT c.*
-            FROM cdr c
-            JOIN (
-                SELECT linkedid, MIN(sequence) AS min_seq
-                FROM cdr
-                WHERE calldate >= ?
-                  AND calldate < DATE_ADD(?, INTERVAL 2 DAY)
-                GROUP BY linkedid
-            ) x ON c.linkedid = x.linkedid AND c.sequence = x.min_seq
-        ) first_leg
-    JOIN (
-            SELECT c.*
-            FROM cdr c
-            JOIN (
-                SELECT linkedid, ${OUTCOME_SEQ_SQL} AS max_seq
-                FROM cdr
-                WHERE calldate >= ?
-                  AND calldate < DATE_ADD(?, INTERVAL 2 DAY)
-                GROUP BY linkedid
-            ) x ON c.linkedid = x.linkedid AND c.sequence = x.max_seq
-        ) last_leg ON first_leg.linkedid = last_leg.linkedid
-    WHERE
-        first_leg.calldate >= ?
-        AND first_leg.calldate < DATE_ADD(?, INTERVAL 1 DAY)
-        ${extraSql}
-    `;
-}
-
-/** Execute the all-call CDR query and return rows. */
-export async function runAllCdr(dateFrom: string, dateTo: string, extraSql = '', extraParams: Params = []): Promise<Row[]> {
-  const params: Params = [dateFrom, dateTo, dateFrom, dateTo, dateFrom, dateTo, ...extraParams];
-  try {
-    return await query(allCdrSql(extraSql), params, 'cdr');
-  } catch (e) {
-    log.error('analytics: all-CDR query error: %s', e);
-    throw e;
-  }
-}
-
-/** Classify a CDR row direction (IN/OUT/INTERNAL) with the Call History classifier. */
-export function classifyRowDirection(row: Row): string {
-  return classifyCdrDirection({
-    src: sget(row, 'src'),
-    dst: sget(row, 'dst'),
-    dcontext: sget(row, 'dcontext'),
-    channel: sget(row, 'channel'),
-    dstchannel: sget(row, 'dstchannel'),
-    lastapp: sget(row, 'lastapp'),
-  });
-}
-
-/** Add 'direction' to each row and normalise queue_ext for queue calls. */
-export function enrichWithDirection(rows: Row[]): Row[] {
-  for (const r of rows) {
-    r.direction = classifyRowDirection(r);
-    // For queue calls, dst is the queue extension; for outbound, it's the external number
-    r.queue_ext = r.direction === 'IN' && dget(r, 'lastapp', null) === 'Queue' ? sget(r, 'dst') : '';
-  }
-  return rows;
-}
-
-/**
- * Filter direction-enriched rows by allowed queues/agents.
- * null = no filter (admin sees everything), empty list = nothing allowed.
- */
-export function applyScopeFilter(rows: Row[], allowedQueues: Scope = null, allowedAgents: Scope = null): Row[] {
-  if ((allowedQueues === null || allowedQueues === undefined) && (allowedAgents === null || allowedAgents === undefined)) {
-    return rows;
-  }
-  if (!allowedQueues?.length && !allowedAgents?.length) return [];
-  const allowedQ = new Set((allowedQueues ?? []).map(String));
-  const allowedA = new Set((allowedAgents ?? []).map(String));
-
-  const filtered: Row[] = [];
-  for (const r of rows) {
-    const direction = dget<unknown>(r, 'direction', '');
-    const disp = sget(r, 'disposition').toUpperCase();
-
-    // Queue scope: only applies to inbound queue calls
-    if (allowedQueues != null && direction === 'IN' && dget(r, 'lastapp', null) === 'Queue') {
-      if (!allowedQ.has(sget(r, 'dst'))) continue;
-    }
-
-    // Agent scope: applies to all calls
-    if (allowedAgents != null) {
-      if (direction === 'IN') {
-        // Inbound calls that nobody answered had no agent, so the agent filter must not
-        // drop them; an answered call with no agent leg cannot be verified and is dropped.
-        const agentExt = sget(r, 'agent_ext');
-        if (!agentExt && disp !== 'ANSWERED') {
-          /* include */
-        } else if (agentExt && !allowedA.has(agentExt)) {
-          continue;
-        } else if (!agentExt && disp === 'ANSWERED') {
-          continue;
-        }
-      } else if (direction === 'OUT') {
-        if (!allowedA.has(sget(r, 'caller_ext'))) continue;
-      } else {
-        // INTERNAL calls: either side
-        if (!allowedA.has(sget(r, 'caller_ext')) && !allowedA.has(sget(r, 'agent_ext'))) continue;
-      }
-    }
-    filtered.push(r);
-  }
-  return filtered;
 }
 
 // ---------------------------------------------------------------------------

@@ -25,7 +25,6 @@ jest.mock('../src/db/db-manager', () => ({
 }));
 jest.mock('../src/services/call-log', () => ({
   callLog: jest.fn(),
-  classifyCdrDirection: jest.fn(() => 'IN'),
   // The CDR-only path of the real rule: talk time or an ANSWERED disposition is answered.
   mapCallOutcome: jest.fn(({ disposition, answered }: { disposition?: string; answered?: boolean }) =>
     answered || disposition === 'ANSWERED' ? 'ANSWERED' : disposition === 'NO ANSWER' ? 'UNANSWERED' : 'FAILURE'),
@@ -168,6 +167,11 @@ describe('queue KPI formulas', () => {
       sla_met_calls: 0, sum_wait_secs: 0, sum_billsec: 20,
     });
     expect(k.aht_secs).toBe(2); // 2.5 -> 2
+  });
+
+  test("the agent column cuts a queue member's Local channel at '@' (Local/201@from-queue-... is 201)", () => {
+    expect(A.AGENT_EXT_EXPR).toBe("SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(last_leg.dstchannel, '@', 1), '-', 1), '/', -1)");
+    expect(A.queueCdrSql()).toContain(`${A.AGENT_EXT_EXPR}              AS agent_ext`);
   });
 
   test('the queue run keeps to real queue legs and never reports a negative wait', () => {
