@@ -37,6 +37,8 @@ export interface CallFilter {
 
 /** A conversation: what every answered count and answer rate counts. */
 export const TALKED: readonly string[] = ['ANSWERED', 'DROPPED'];
+/** "Failed" outbound calls: a wrong number (FAILURE) or a network failure (NETWORK_ERROR). */
+export const FAILED: readonly string[] = ['FAILURE', 'NETWORK_ERROR'];
 /** Every status that is not a conversation: the "unanswered" figures. */
 export const NOT_TALKED: readonly string[] = CALL_STATUS_ORDER.filter((s) => !TALKED.includes(s));
 

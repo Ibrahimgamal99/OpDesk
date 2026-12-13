@@ -6,11 +6,13 @@
  */
 import { getBridge } from '../core/event-bridge';
 import { getLogger } from '../core/logger';
+import { getTrunkNames, setTrunkNames } from '../core/pbx-trunks';
 import { runtime } from '../core/runtime';
 import * as dbm from '../db/db-manager';
 import type { AMIExtensionsMonitor } from './ami';
 
 const log = getLogger('services.extensions_sync');
+let loggedTrunks = false;
 
 function sameSet(a: Set<string>, b: Set<string>): boolean {
   if (a.size !== b.size) return false;
@@ -23,6 +25,7 @@ function sameSet(a: Set<string>, b: Set<string>): boolean {
  * really changed; a failed PBX read changes nothing. True when the tracked set changed.
  */
 export async function reloadExtensions(monitor: AMIExtensionsMonitor | null = runtime.monitor ?? null): Promise<boolean> {
+  await reloadTrunks();
   if (!monitor) return false;
   const extensions = await dbm.getExtensionsFromDb();
   if (extensions === null || extensions === undefined) return false;
@@ -46,6 +49,25 @@ export async function reloadExtensions(monitor: AMIExtensionsMonitor | null = ru
     }
   }
   return changed;
+}
+
+/**
+ * Re-read the PBX's trunk channel names (plus OPDESK_TRUNK_CHANNELS, a comma list for PBXs
+ * whose trunk table cannot be read). A failed read keeps the list already known.
+ */
+export async function reloadTrunks(): Promise<void> {
+  try {
+    const before = [...getTrunkNames()].sort().join(', ');
+    const trunks = await dbm.getTrunkNamesFromDb();
+    const extra = String(process.env.OPDESK_TRUNK_CHANNELS ?? '').split(',');
+    if (trunks !== null && trunks !== undefined) setTrunkNames([...trunks, ...extra]);
+    else if (!getTrunkNames().size) setTrunkNames(extra);
+    const after = [...getTrunkNames()].sort().join(', ');
+    if (!loggedTrunks || after !== before) log.info('Trunks: %d (%s)', getTrunkNames().size, after);
+    loggedTrunks = true;
+  } catch (e) {
+    log.warning('Trunk list not loaded: %s', e);
+  }
 }
 
 /** reloadExtensions, best effort: logged, never thrown into the caller's request. */

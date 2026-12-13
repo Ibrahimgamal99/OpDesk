@@ -24,12 +24,15 @@ jest.mock('../src/services/recording', () => ({
 }));
 
 import * as dbm from '../src/db/db-manager';
+import { setTrunkNames } from '../src/core/pbx-trunks';
 import {
   buildCallJourneyFromCdr,
   callLog,
+  channelParty,
   classifyCdrDirection,
   convertChannelToExtension,
   crmIdentityFromCdr,
+  trunkOfChannel,
 } from '../src/services/call-log';
 
 const mocked = (fn: unknown) => fn as jest.Mock;
@@ -282,5 +285,45 @@ describe('crmIdentityFromCdr', () => {
   it('{} without CDR', async () => {
     mocked(dbm.getCdrByLinkedid).mockResolvedValue([]);
     expect(await crmIdentityFromCdr('x')).toEqual({});
+  });
+});
+
+describe('numeric trunks and Local helper channels', () => {
+  beforeEach(() => setTrunkNames(['4321']));
+  afterEach(() => setTrunkNames([]));
+
+  it.each([
+    ['SIP/4321-00000002', 'PJSIP/201-00000001', '201'], // outbound via a numeric trunk
+    ['Local/92010509999999@from-internal-00000001;1', 'PJSIP/201-00000001', '201'], // failed before the trunk
+    ['SIP/2001-0000abcd', '', '2001'], // a real 4-digit extension: unchanged
+  ])('agent of (%s, %s) is %s', (dst, ch, expected) => {
+    expect(convertChannelToExtension(dst, ch)).toBe(expected);
+  });
+
+  it('the trunk column and "ended by" name the numeric trunk as a trunk', () => {
+    expect(trunkOfChannel('SIP/4321-00000002')).toBe('4321');
+    expect(channelParty('SIP/4321-00000002')).toEqual(['customer', null]);
+    // An unknown all-digit peer is still an extension's phone.
+    expect(trunkOfChannel('SIP/2001-00000002')).toBeNull();
+    expect(channelParty('SIP/2001-00000002')).toEqual(['agent', '2001']);
+  });
+
+  it('calls arriving on a numeric trunk are inbound', () => {
+    const q = { src: '0551234567', dst: '600', dcontext: 'ext-queues', dstchannel: 'PJSIP/201-00000003', first_lastapp: 'Queue', lastapp: 'Dial' };
+    expect(classifyCdrDirection({ ...q, channel: 'SIP/4321-00000001' })).toBe('IN');
+    expect(classifyCdrDirection({ src: '0551234567', dst: '201', dcontext: 'from-did-direct', channel: 'SIP/4321-00000001', dstchannel: 'PJSIP/201-00000002', lastapp: 'Dial' })).toBe('IN');
+  });
+
+  it('without a trunk list, a long Local number is still not an agent', () => {
+    setTrunkNames([]);
+    expect(convertChannelToExtension('Local/92010509999999@from-internal-00000001;1', 'PJSIP/201-00000001')).toBe('201');
+  });
+});
+
+describe('an extension dialling a queue', () => {
+  it('gets one direction, answered or not (queue summary = drilldown)', () => {
+    const q = { src: '203', dst: '600', dcontext: 'ext-queues', channel: 'PJSIP/203-00000001', dstchannel: 'PJSIP/201-00000002', first_lastapp: 'Queue' };
+    expect(classifyCdrDirection({ ...q, lastapp: 'Dial' })).toBe('IN'); // a member answered
+    expect(classifyCdrDirection({ ...q, lastapp: 'Queue' })).toBe('IN'); // nobody answered
   });
 });

@@ -23,6 +23,7 @@ import * as dbm from '../db/db-manager';
 import { decodeCursor, encodeCursor } from '../db/pool';
 import type { Row, SqlValue } from '../db/pool';
 import { getLogger, pyStr } from '../core/logger';
+import { isTrunkChannel } from '../core/pbx-trunks';
 import { fullQueuesOf, inScopeAt } from '../core/scope';
 import { addSeconds, floorDiv, isoformat, pyInt, pyMod, pyRound, truthy } from '../core/py';
 import {
@@ -372,7 +373,9 @@ export function classifyCdrDirection(cdr: Row): string {
 
   // An outbound call's src is often the trunk's caller ID (FreePBX rewrites it), not the
   // extension: the origin channel (PJSIP/1001-...) still names who placed the call.
-  const viaExtChannel = !isExt(src) && EXT_CHANNEL.test(pyStr(dgetOr(cdr, 'channel', '')));
+  // A trunk named with digits (SIP/4321-...) looks like an extension's channel but is not one.
+  const originCh = pyStr(dgetOr(cdr, 'channel', ''));
+  const viaExtChannel = !isExt(src) && !isTrunkChannel(originCh) && EXT_CHANNEL.test(originCh);
   const srcExt = isExt(src) || viaExtChannel;
   const dstExt = isExt(dst);
   const srcPstn = isPstn(src) && !viaExtChannel;
@@ -402,9 +405,12 @@ export function classifyCdrDirection(cdr: Row): string {
   if (trunkIndicators.some((x) => channel.includes(x))) votes.IN += 2;
   if (trunkIndicators.some((x) => dstchannel.includes(x))) votes.OUT += 2;
 
-  // Vote 4: Last app (weight 3-2)
+  // Vote 4: Last app (weight 3-2). lastapp is the outcome leg's, which is the member's Dial
+  // once a queue call is answered: a call whose first leg entered a queue is a queue call
+  // however it ended, so the queue summary and its drilldown count the same calls.
   const lastapp = pyStr(dgetOr(cdr, 'lastapp', '')).toLowerCase();
-  if (lastapp === 'queue' || lastapp === 'ivr' || lastapp === 'stasis') {
+  const firstApp = pyStr(dgetOr(cdr, 'first_lastapp', '')).toLowerCase();
+  if (lastapp === 'queue' || firstApp === 'queue' || lastapp === 'ivr' || lastapp === 'stasis') {
     votes.IN += 2;
   } else if (lastapp === 'page' || lastapp === 'chanspy' || lastapp === LOOPBACK_TEST_APP) {
     votes.INTERNAL += 3;
@@ -490,12 +496,16 @@ export function routeSide(route: unknown): string {
  * None there too, and analytics must not count the caller as an answering agent.
  */
 export function convertChannelToExtension(dstchannel: unknown, channel: unknown): string | null {
+  // An agent is an extension-length number on a channel that is not one of the PBX's trunks:
+  // a trunk named with digits (SIP/4321-...) or a Local helper channel carrying a whole dial
+  // string (Local/92010509999999@...) names no agent. Not "in today's extension list": a
+  // deleted extension's past calls keep their agent.
   const ext = (ch: unknown): string | null => {
-    if (!truthy(ch)) return null;
+    if (!truthy(ch) || isTrunkChannel(ch)) return null;
     const parts = String(ch).split('/');
     if (parts.length < 2) return null;
     const part = parts[1].split('@')[0].split('-')[0];
-    return isDigitStr(part) ? part : null;
+    return isDigitStr(part) && part.length >= 2 && part.length <= 6 ? part : null;
   };
   if (!truthy(dstchannel) || String(dstchannel).split('/').length < 2) return null;
   return ext(dstchannel) || ext(channel);
@@ -514,7 +524,8 @@ export const LOCAL_EXT_CHANNEL = /^Local\/(\p{Nd}{2,6})@/u;
  * channel is not an extension's (a Local channel, a trunk): `src` is then kept.
  */
 export function originExtension(cdr: Row): string | null {
-  const m = EXT_CHANNEL.exec(pyStr(dgetOr(cdr, 'channel', '')));
+  const ch = pyStr(dgetOr(cdr, 'channel', ''));
+  const m = isTrunkChannel(ch) ? null : EXT_CHANNEL.exec(ch);
   return m ? m[1] : null;
 }
 
@@ -525,7 +536,7 @@ export function originExtension(cdr: Row): string | null {
  */
 export function channelParty(ch: string | null | undefined): [string | null, string | null] {
   const s = ch || '';
-  const m = EXT_CHANNEL.exec(s) || LOCAL_EXT_CHANNEL.exec(s);
+  const m = (isTrunkChannel(s) ? null : EXT_CHANNEL.exec(s)) || LOCAL_EXT_CHANNEL.exec(s);
   if (m) return ['agent', m[1]];
   if (['PJSIP/', 'SIP/', 'IAX2/', 'DAHDI/'].some((p) => s.startsWith(p))) return ['customer', null];
   return s ? ['system', null] : [null, null];
@@ -999,10 +1010,11 @@ export async function hideOthersRecordings(rows: Row[], exts: readonly SqlValue[
 export const CALL_LOG_SCAN_MAX = 50_000;
 
 /** 'PJSIP/vodafone-0000002a' -> 'vodafone': a trunk's name; null for an extension, a Local
- *  channel or none. */
+ *  channel or none. A known trunk is named even when its name is all digits (SIP/4321-...). */
 export function trunkOfChannel(channel: unknown): string | null {
   const m = /^(PJSIP|SIP|IAX2|DAHDI)\/(.+)-[0-9a-f]+(?:;\d+)?$/i.exec(strOr(channel));
-  if (!m || /^\d+$/.test(m[2])) return null;
+  if (!m) return null;
+  if (/^\d+$/.test(m[2]) && !isTrunkChannel(channel)) return null;
   return m[2];
 }
 

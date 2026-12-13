@@ -1085,7 +1085,8 @@ export async function periodCallLogRows(
   dateTo: string,
   allowedQueues: Scope,
   allowedAgents: Scope,
-  outcomes = false,
+  // Read the CEL hangup facts, as Call History does, so a call has one status on every page.
+  outcomes = true,
 ): Promise<Row[]> {
   const rows = await callLog({
     dateFrom,
@@ -1147,7 +1148,8 @@ export function computeVolumeKpis(rows: Row[]): Row {
   const countStatus = (st: string) => outRows.filter((r) => r.status === st).length;
   const outbound = volumeBlock(outRows);
   Object.assign(outbound, {
-    failed_calls: countStatus(FAILURE),
+    // With CEL a network failure reads NETWORK_ERROR, not FAILURE: both are "Failed".
+    failed_calls: countStatus(FAILURE) + countStatus(NETWORK_ERROR),
     no_answer_calls: countStatus(UNANSWERED),
     busy_calls: countStatus(BUSY),
   });
