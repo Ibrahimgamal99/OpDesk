@@ -180,7 +180,7 @@ test("a phone leg that only rang (another device of the extension answered) does
 
 // ---------------------------------------------------------------------------
 // The far end after a transfer. The card kept naming the party the call started with: a
-// blind transfer to an app (IVR, voicemail, echo test) leaves the moved phone's connected
+// blind transfer to an app (IVR, voicemail, audio test) leaves the moved phone's connected
 // line on the transferer, and OpDesk's Redirect raises no transfer event at all.
 // ---------------------------------------------------------------------------
 
@@ -214,7 +214,7 @@ function statusAfter(m: AMIExtensionsMonitor, connected: string) {
   ] as never);
 }
 
-async function blindToEchoTest(ev: (f: AmiMessage) => Promise<void>) {
+async function blindToAudioTest(ev: (f: AmiMessage) => Promise<void>) {
   // 1002 blind-transfers 1001 to *43 (captured on FreePBX).
   await ev({ Event: 'BlindTransfer', Result: 'Success', TransfererChannel: B2, TransfereeChannel: A1, Extension: '*43', Context: 'from-internal-xfer-dest', IsExternal: 'Yes' });
   await ev({ Event: 'DialBegin', Channel: A1, Uniqueid: C, Linkedid: C, CallerIDNum: '1001', ConnectedLineNum: '1002', Exten: '*43', Context: 'from-internal-xfer-dest', DestChannel: 'Local/*43@from-internal-xfer-0000001a;1', DestUniqueid: '6000.3', DestLinkedid: C, DestExten: '*43', DialString: '*43@from-internal-xfer' });
@@ -226,7 +226,7 @@ test('a blind transfer to an app: the card names the app, and the resync keeps i
   const { m, ev, card } = setup();
   await internalCall(ev);
   expect(talkingTo(m, '1001')).toBe('1002');
-  await blindToEchoTest(ev);
+  await blindToAudioTest(ev);
   expect(card('1001')).toBe('in_call');
   expect(talkingTo(m, '1001')).toBe('*43');
   // 1001's connected line still names 1002, who left: the resync must not bring it back.
@@ -238,7 +238,7 @@ test('a blind transfer to an app: the card names the app, and the resync keeps i
 test('after a blind transfer, a new connected line from the resync is the new party', async () => {
   const { m, ev } = setup();
   await internalCall(ev);
-  await blindToEchoTest(ev);
+  await blindToAudioTest(ev);
   statusAfter(m, '2000');
   await m.syncActiveCalls();
   expect(talkingTo(m, '1001')).toBe('2000');
