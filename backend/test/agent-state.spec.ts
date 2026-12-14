@@ -444,6 +444,69 @@ describe('ACD calls', () => {
     expect(mgr.wrapTimers.size).toBe(0);
   });
 
+  // Asterisk sends AgentComplete when the queue's Local leg ends, a moment before the agent's
+  // phone leg hangs up: the device still reads as on the call when it arrives.
+  const queueCall = async (s: ReturnType<typeof setup>, linkedid: string) => {
+    await s.answer('101', linkedid);
+    await s.mgr.handleAmiEvent({ Event: 'AgentConnect', Queue: '800', Interface: 'Local/101@from-queue/n', Linkedid: linkedid });
+    expect(s.mgr.snapshot()['101']).toMatchObject({ state: 'on_call', linkedid, queue: '800' });
+  };
+  const complete = (s: ReturnType<typeof setup>, linkedid: string) =>
+    s.mgr.handleAmiEvent({ Event: 'AgentComplete', Queue: '800', Interface: 'Local/101@from-queue/n', Linkedid: linkedid, Reason: 'caller' });
+
+  it('wrap-up off: AgentComplete before the phone hangs up -> Available at that hang-up', async () => {
+    const s = setup();
+    mockSettings.WRAPUP_ENABLED = '0';
+    await s.online('101');
+    await s.mgr.queueLogin('101');
+    await queueCall(s, '4.4');
+    await complete(s, '4.4');
+    expect(s.mgr.stateOf('101')).toBe('on_call');
+    await s.hangup('101');
+    expect(s.mgr.stateOf('101')).toBe('ready');
+    // The next queue call works the same way.
+    await queueCall(s, '5.5');
+    await complete(s, '5.5');
+    await s.hangup('101');
+    expect(s.mgr.stateOf('101')).toBe('ready');
+  });
+
+  it('wrap-up off: the phone hangs up before AgentComplete -> Available at AgentComplete', async () => {
+    const s = setup();
+    mockSettings.WRAPUP_ENABLED = '0';
+    await s.online('101');
+    await s.mgr.queueLogin('101');
+    await queueCall(s, '4.4');
+    await s.hangup('101');
+    expect(s.mgr.stateOf('101')).toBe('on_call');
+    await complete(s, '4.4');
+    expect(s.mgr.stateOf('101')).toBe('ready');
+  });
+
+  it('wrap-up on: AgentComplete before the phone hangs up -> wrap-up, kept at that hang-up', async () => {
+    const s = setup();
+    mockSettings.WRAPUP_MAX_SECS = '0';
+    await s.online('101');
+    await s.mgr.queueLogin('101');
+    await queueCall(s, '4.4');
+    await complete(s, '4.4');
+    expect(s.mgr.snapshot()['101']).toMatchObject({ state: 'wrap_up', reason_code: '__WRAPUP' });
+    await s.hangup('101');
+    expect(s.mgr.snapshot()['101']).toMatchObject({ state: 'wrap_up', reason_code: '__WRAPUP' });
+  });
+
+  it('a sign-off due after the call lands at the phone hang-up when AgentComplete comes first', async () => {
+    const s = setup();
+    await s.online('101');
+    await s.mgr.queueLogin('101');
+    await queueCall(s, '3.3');
+    expect((await s.mgr.dailyReset()).sign_off_after_call).toEqual(['101']);
+    await complete(s, '3.3');
+    expect(s.mgr.stateOf('101')).toBe('on_call');
+    await s.hangup('101');
+    expect(s.mgr.snapshot()['101']).toMatchObject({ state: 'logged_out', signed_off: true });
+  });
+
   it('finishWrapup returns to Available; only valid in wrap-up', async () => {
     const { mgr, online } = setup();
     mockSettings.WRAPUP_MAX_SECS = '0';

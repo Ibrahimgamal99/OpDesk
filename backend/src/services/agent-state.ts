@@ -597,6 +597,8 @@ export class AgentStateManager {
       }
       await this.apply(ext, ON_CALL, { linkedid: call.linkedid, source: 'ami' });
     } else if (st.state === ON_CALL && !call && !st.queue) {
+      // A queue call's segment keeps its queue until AgentComplete, which drops it when it
+      // comes first (see handleAmiEvent); this Hangup then ends the segment.
       await this.afterCall(ext, 'ami');
     }
   }
@@ -1043,17 +1045,31 @@ export class AgentStateManager {
       }
 
       if (ev === 'AgentComplete') {
-        if (!this.states.has(ext)) return;
-        // The shift boundary passed during this call: the sign-off lands now, no wrap-up.
-        if (this.pendingSignOff.delete(ext)) {
+        const cur = this.states.get(ext);
+        if (!cur) return;
+        // AgentComplete comes before the agent's phone leg has hung up (the queue's Local leg
+        // goes first, whoever hung up), so the device still reads as on this call. The ACD call
+        // is over all the same: drop its queue mark, and that Hangup ends the On Call segment
+        // (afterCall) as it ends any other call. Kept, the Hangup waited for an AgentComplete
+        // already gone, and the agent read On Call until their next call.
+        const phoneUp = !!this.deviceCall(ext);
+        if (phoneUp && cur.state === ON_CALL) cur.queue = null;
+        // The shift boundary passed during this call: the sign-off lands now, no wrap-up; with
+        // the phone still up, at its hang-up (afterCall).
+        if (this.pendingSignOff.has(ext)) {
           this.resumeAfterCall.delete(ext);
-          if (!this.deviceCall(ext)) await this.lock.run(() => this.signOff(ext, 'system'));
-          else await this.applyAvailable(ext, 'system');
+          if (!phoneUp) {
+            this.pendingSignOff.delete(ext);
+            await this.lock.run(() => this.signOff(ext, 'system'));
+          } else if (cur.state !== ON_CALL) {
+            this.pendingSignOff.delete(ext);
+            await this.applyAvailable(ext, 'system');
+          }
           return;
         }
-        // Wrap-up switched off: Ready the moment the queue call ends (or back on the next call).
+        // Wrap-up switched off: Ready the moment the queue call ends (or at the phone's hang-up).
         if (!(await wrapupEnabled())) {
-          if (!this.deviceCall(ext)) await this.afterCall(ext, 'ami');
+          if (!phoneUp) await this.afterCall(ext, 'ami');
           else await this.applyAvailable(ext, 'ami');
           return;
         }
