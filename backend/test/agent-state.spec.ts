@@ -507,6 +507,72 @@ describe('ACD calls', () => {
     expect(s.mgr.snapshot()['101']).toMatchObject({ state: 'logged_out', signed_off: true });
   });
 
+  // A transfer: the agent's phone leaves, the queue's Local leg for the agent stays up carrying
+  // the call to someone else, and AgentComplete comes only when that whole call ends.
+  const LEG = 'Local/101@from-queue-0000001a';
+  const transferAway = async (s: ReturnType<typeof setup>, linkedid: string) => {
+    s.monitor.linkedid2channels.set(linkedid, new Set(['PJSIP/7001-00000009', `${LEG};1`, `${LEG};2`, 'Local/102@from-internal-xfer-0000001b;1']));
+    await s.hangup('101');
+  };
+  const lateComplete = (s: ReturnType<typeof setup>, linkedid: string) =>
+    s.mgr.handleAmiEvent({ Event: 'AgentComplete', Queue: '800', Interface: 'Local/101@from-queue/n', DestChannel: `${LEG};1`, Linkedid: linkedid, Reason: 'agent' });
+
+  it('wrap-up off: a transferred queue call ends the agent\'s On Call at the transfer, not when the call ends', async () => {
+    const s = setup();
+    mockSettings.WRAPUP_ENABLED = '0';
+    await s.online('101');
+    await s.mgr.queueLogin('101');
+    await queueCall(s, '6.6');
+    await transferAway(s, '6.6');
+    expect(s.mgr.stateOf('101')).toBe('ready');
+    const n = mockSegments.length;
+    await lateComplete(s, '6.6');
+    expect(s.mgr.stateOf('101')).toBe('ready');
+    expect(mockSegments.length).toBe(n);
+    expect(s.mgr.handedOff.size).toBe(0);
+  });
+
+  it('wrap-up on: a transferred queue call goes to wrap-up at the transfer; its late AgentComplete changes nothing', async () => {
+    const s = setup();
+    mockSettings.WRAPUP_MAX_SECS = '0';
+    await s.online('101');
+    await s.mgr.queueLogin('101');
+    await queueCall(s, '6.6');
+    await transferAway(s, '6.6');
+    expect(s.mgr.snapshot()['101']).toMatchObject({ state: 'wrap_up', reason_code: '__WRAPUP', linkedid: '6.6' });
+    const n = mockSegments.length;
+    await lateComplete(s, '6.6');
+    expect(mockSegments.length).toBe(n);
+  });
+
+  it('the transferred call\'s late AgentComplete does not end the next queue call', async () => {
+    const s = setup();
+    mockSettings.WRAPUP_ENABLED = '0';
+    await s.online('101');
+    await s.mgr.queueLogin('101');
+    await queueCall(s, '6.6');
+    await transferAway(s, '6.6');
+    await queueCall(s, '7.7');
+    await lateComplete(s, '6.6');
+    expect(s.mgr.snapshot()['101']).toMatchObject({ state: 'on_call', linkedid: '7.7', queue: '800' });
+    await complete(s, '7.7');
+    await s.hangup('101');
+    expect(s.mgr.stateOf('101')).toBe('ready');
+  });
+
+  it('a hang-up with no queue leg left up still waits for AgentComplete', async () => {
+    const s = setup();
+    mockSettings.WRAPUP_ENABLED = '0';
+    await s.online('101');
+    await s.mgr.queueLogin('101');
+    await queueCall(s, '8.8');
+    s.monitor.linkedid2channels.set('8.8', new Set(['PJSIP/7001-00000009']));
+    await s.hangup('101');
+    expect(s.mgr.snapshot()['101']).toMatchObject({ state: 'on_call', queue: '800' });
+    await complete(s, '8.8');
+    expect(s.mgr.stateOf('101')).toBe('ready');
+  });
+
   it('finishWrapup returns to Available; only valid in wrap-up', async () => {
     const { mgr, online } = setup();
     mockSettings.WRAPUP_MAX_SECS = '0';

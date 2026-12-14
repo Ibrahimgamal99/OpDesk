@@ -242,6 +242,11 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : pyStr(e);
 }
 
+/** A Local channel without its half: Local/201@from-queue-0000001a;2 -> Local/201@from-queue-0000001a. */
+function localLegBase(ch: string): string {
+  return ch.replace(/;[12]$/, '');
+}
+
 interface WrapTimer {
   cancel(): void;
 }
@@ -285,6 +290,12 @@ export class AgentStateManager {
   pendingSignOff: Set<string> = new Set();
   /** The break or wrap-up a call interrupted: where to go back at hang-up. */
   resumeAfterCall: Map<string, { state: string; reasonCode: string | null; linkedid: string | null; queue: string | null }> = new Map();
+  /**
+   * Queue calls the agent's phone left while the queue still held its Local leg (a transfer):
+   * ext -> those legs (`Local/<ext>@from-queue-…`, no `;1`/`;2`) and Linkedids. Their
+   * AgentComplete comes when the whole call ends and is not this agent's call ending.
+   */
+  handedOff: Map<string, Array<{ leg: string; linkedid: string }>> = new Map();
   /** Serialises user actions (login/logout/status/DND). */
   lock = new AsyncLock();
   /** Serialises transitions (separate from `lock`: AsyncLock is not reentrant). */
@@ -600,7 +611,58 @@ export class AgentStateManager {
       // A queue call's segment keeps its queue until AgentComplete, which drops it when it
       // comes first (see handleAmiEvent); this Hangup then ends the segment.
       await this.afterCall(ext, 'ami');
+    } else if (st.state === ON_CALL && !call && evGet(p, 'Event', '') === 'Hangup') {
+      // The phone left a queue call that goes on: the agent transferred it, and the queue's
+      // Local leg for this agent now carries it to someone else. AgentComplete comes only when
+      // that whole call ends; the agent's part of it ends now.
+      const legs = this.queueLegsUp(ext, st.linkedid);
+      if (!legs.length) return;
+      const list = this.handedOff.get(ext) ?? [];
+      for (const leg of legs) list.push({ leg, linkedid: st.linkedid ?? '' });
+      // Bounded: a leg whose AgentComplete never comes (an AMI reconnect) would otherwise stay.
+      this.handedOff.set(ext, list.slice(-20));
+      await this.queueCallDone(ext, { linkedid: st.linkedid, queue: st.queue });
     }
+  }
+
+  /** This agent's Local legs still up on call `linkedid` (Local/<ext>@…, without `;1`/`;2`). */
+  private queueLegsUp(ext: string, linkedid: string | null): string[] {
+    const chans = linkedid ? this.monitor.linkedid2channels.get(linkedid) : undefined;
+    if (!chans) return [];
+    const legs = new Set<string>();
+    for (const c of chans) {
+      if (c.startsWith('Local/') && extFromInterface(c) === ext) legs.add(localLegBase(c));
+    }
+    return [...legs];
+  }
+
+  /**
+   * The agent's part of a queue call is over and the phone is free (AgentComplete, or the phone
+   * leaving the call by a transfer): a due sign-off, else Ready, or wrap-up when it is on.
+   */
+  private async queueCallDone(ext: string, opts: { linkedid: string | null; queue: string | null }): Promise<void> {
+    if (this.pendingSignOff.delete(ext)) {
+      this.resumeAfterCall.delete(ext);
+      await this.lock.run(() => this.signOff(ext, 'system'));
+      return;
+    }
+    if (!(await wrapupEnabled())) {
+      await this.afterCall(ext, 'ami');
+      return;
+    }
+    await this.enterWrapup(ext, { linkedid: opts.linkedid, queue: opts.queue, source: 'ami' });
+  }
+
+  /** The AgentComplete of a queue leg whose agent already left the call (see handedOff). */
+  private takeHandedOff(ext: string, destChannel: string, linkedid: string): boolean {
+    const list = this.handedOff.get(ext);
+    if (!list) return false;
+    const leg = destChannel ? localLegBase(destChannel) : '';
+    const i = list.findIndex((h) => (leg ? h.leg === leg : !!linkedid && h.linkedid === linkedid));
+    if (i < 0) return false;
+    list.splice(i, 1);
+    if (!list.length) this.handedOff.delete(ext);
+    return true;
   }
 
   /** A non-queue call hung up: back to its break or wrap-up, signed off, or Available. */
@@ -1045,6 +1107,8 @@ export class AgentStateManager {
       }
 
       if (ev === 'AgentComplete') {
+        // The call the agent transferred has ended: their part already did, at the transfer.
+        if (this.takeHandedOff(ext, evGet(p, 'DestChannel', ''), linkedid)) return;
         const cur = this.states.get(ext);
         if (!cur) return;
         // AgentComplete comes before the agent's phone leg has hung up (the queue's Local leg
