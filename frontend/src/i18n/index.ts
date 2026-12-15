@@ -7,9 +7,10 @@ import es from './locales/es/translation.json';
 import pt from './locales/pt/translation.json';
 import uk from './locales/uk/translation.json';
 import fa from './locales/fa/translation.json';
+import tr from './locales/tr/translation.json';
 import { cachedBranding, displayName } from '../lib/branding';
 
-const SUPPORTED_LANGUAGES = ['en', 'ar', 'es', 'pt', 'uk', 'fa'] as const;
+const SUPPORTED_LANGUAGES = ['en', 'ar', 'es', 'pt', 'uk', 'fa', 'tr'] as const;
 const storedLang = localStorage.getItem('opdesk-lang');
 const savedLang = SUPPORTED_LANGUAGES.includes(storedLang as (typeof SUPPORTED_LANGUAGES)[number])
   ? storedLang!
@@ -25,6 +26,7 @@ i18n
       pt: { translation: pt },
       uk: { translation: uk },
       fa: { translation: fa },
+      tr: { translation: tr },
     },
     lng: savedLang,
     fallbackLng: 'en',
