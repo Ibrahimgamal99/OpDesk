@@ -24,7 +24,9 @@ export interface Branding {
 
 export const EMPTY_BRANDING: Branding = { name: null, tagline: null, color: null, logo_url: null };
 
-export const DEFAULT_NAME = 'OpDesk';
+export const DEFAULT_NAME = 'NSS';
+/** The default square mark (white circuit ring on an orange tile), used when no logo is set. */
+export const DEFAULT_LOGO = '/brand/nss-mark.svg';
 export const NAME_MAX = 40;
 export const TAGLINE_MAX = 80;
 /** Must match LOGO_MAX_BYTES in backend/src/services/branding.ts. */

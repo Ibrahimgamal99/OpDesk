@@ -1,7 +1,7 @@
 {
   "app": {
-    "title": "OpDesk",
-    "subtitle": "Asterisk PBX real-time monitor"
+    "title": "{{brand}}",
+    "subtitle": "Network Services and Support"
   },
   "language": {
     "select": "Language",
@@ -72,7 +72,7 @@
     "waiting": "Waiting"
   },
   "login": {
-    "subtitle": "Asterisk operator panel",
+    "subtitle": "Network Services and Support",
     "extensionLabel": "Extension or username",
     "extensionPlaceholder": "e.g. 1001 or admin",
     "signIn": "Sign in",

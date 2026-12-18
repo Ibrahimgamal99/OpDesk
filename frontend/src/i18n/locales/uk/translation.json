@@ -1,7 +1,7 @@
 {
   "app": {
-    "title": "OpDesk",
-    "subtitle": "Моніторинг Asterisk PBX у реальному часі"
+    "title": "{{brand}}",
+    "subtitle": "Network Services and Support"
   },
   "language": {
     "select": "Мова",
@@ -72,7 +72,7 @@
     "waiting": "В очікуванні"
   },
   "login": {
-    "subtitle": "Панель оператора Asterisk",
+    "subtitle": "Network Services and Support",
     "extensionLabel": "Внутрішній номер або логін",
     "extensionPlaceholder": "напр. 1001 або admin",
     "signIn": "Увійти",
