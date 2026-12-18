@@ -52,6 +52,10 @@ export function ActiveCallsTable({
     const name = ext ? extensionNames[ext.trim()]?.trim() : '';
     return name && name !== ext?.trim() ? name : '';
   };
+  // Supervisors and admins always get the Actions column. An agent gets it only while one of
+  // the calls shown is on their own extension (transfer, hang up); the rest stay view-only.
+  const isAgent = getUser()?.role === 'agent';
+  const showActions = !isAgent || calls.some(c => canControlExtension(c.extension));
   const columns: Column<CallInfo>[] = [
     {
       key: 'extension', header: t('fields.extension'), primary: true,
@@ -99,16 +103,19 @@ export function ActiveCallsTable({
       key: 'talkTime', header: t('activeCalls.table.talkTime'),
       cell: call => <span className="u-mono">{call.talk_time || '—'}</span>,
     },
-    ...(getUser()?.role !== 'agent' ? [{
+    ...(showActions ? [{
       key: 'actions', header: t('common.actions'), label: '',
       cell: (call: CallInfo) => (
-        <CallActions
-          call={call}
-          onSupervisorAction={onSupervisorAction}
-          onHangup={onHangup}
-          onTransfer={onTransfer}
-          onTakeOver={onTakeOver}
-        />
+        // An agent controls only their own extension's call (the server checks it again).
+        isAgent && !canControlExtension(call.extension) ? null : (
+          <CallActions
+            call={call}
+            onSupervisorAction={onSupervisorAction}
+            onHangup={onHangup}
+            onTransfer={onTransfer}
+            onTakeOver={onTakeOver}
+          />
+        )
       ),
     }] : []),
   ];
@@ -139,7 +146,9 @@ function CallActions({ call, onSupervisorAction, onHangup: hangup, onTransfer: t
   const mayControl = canControlExtension(call.extension);
   const onHangup = mayControl ? hangup : undefined;
   const onTransfer = mayControl ? transfer : undefined;
-  const onTakeOver = mayControl ? takeOver : undefined;
+  // Take over moves the caller to the signed-in user's own extension: meaningless for an
+  // agent, who is already on their own call.
+  const onTakeOver = mayControl && getUser()?.role !== 'agent' ? takeOver : undefined;
   const [showTransfer, setShowTransfer] = useState(false);
   const [transferSource, setTransferSource] = useState('');
   const [transferDest, setTransferDest] = useState('');
