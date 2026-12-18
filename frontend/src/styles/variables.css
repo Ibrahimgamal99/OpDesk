@@ -140,25 +140,25 @@
   color-scheme: dark;
 
   /* ─── Backgrounds ─────────────────────────────── */
-  --bg-primary:   #0d1014;   /* app canvas — neutral slate, less blue-black */
-  --bg-secondary: #161a21;
-  --bg-tertiary:  #1b2027;
-  --bg-card:      #14181e;
-  --bg-hover:     #1e242c;
+  --bg-primary:   #121312;   /* app canvas — neutral slate, less blue-black */
+  --bg-secondary: #1a1b19;
+  --bg-tertiary:  #20211f;
+  --bg-card:      #161715;
+  --bg-hover:     #262725;
   --bg-glass:     var(--bg-secondary);
   --glass-bg:     var(--bg-secondary);
   --glass-border: rgba(255, 255, 255, 0.06);
 
   /* ─── Borders ─────────────────────────────────── */
-  --border:         #2a313a;
-  --border-primary: #2a313a;
-  --border-accent:  #3a424d;
-  --border-subtle:  rgba(42, 49, 58, 0.6);
+  --border:         #2e2f2d;
+  --border-primary: #2e2f2d;
+  --border-accent:  #515350;
+  --border-subtle:  rgba(46, 47, 45, 0.6);
 
   /* ─── Text ────────────────────────────────────── */
-  --text-primary:   #e8edf3;
-  --text-secondary: #9aa4b2;
-  --text-muted:     #7a8390;
+  --text-primary:   #ecedeb;
+  --text-secondary: #a9aba7;
+  --text-muted:     #8a8c88;
 
   /* ─── Status colors ───────────────────────────── */
   --status-idle:          #3fb950;
@@ -170,20 +170,20 @@
   --status-call:          #58a6ff;
   --status-call-bg:       rgba(88, 166, 255, 0.12);
   --status-call-glow:     transparent;
-  --status-unavailable:   #7b838e;
-  --status-unavailable-bg: rgba(110, 118, 129, 0.12);
+  --status-unavailable:   #858782;
+  --status-unavailable-bg: rgba(133, 135, 130, 0.12);
   --status-hold:          #a5a5ff;
   --status-hold-bg:       rgba(165, 165, 255, 0.12);
 
   /* ─── Accent palette ──────────────────────────── */
-  --accent:               #4493f8;
-  --accent-primary:       #4493f8;
-  --accent-primary-hover: #6cabfb;
-  --accent-hover:         #6cabfb;
-  --accent-secondary:     #1f6feb;
+  --accent:               #f16931;
+  --accent-primary:       #f16931;
+  --accent-primary-hover: #f48557;
+  --accent-hover:         #f48557;
+  --accent-secondary:     #e04c0f;
   --accent-teal:          #39c5cf;
   --accent-purple:        #a5a5ff;
-  --accent-light:         rgba(68, 147, 248, 0.14);
+  --accent-light:         rgba(241, 105, 49, 0.14);
   /* Call direction series (inbound · outbound · internal), validated as a categorical set
      against --bg-card with the dataviz checks: never reuse a status colour for these. */
   --chart-inbound:        #4493f8;
@@ -261,13 +261,13 @@
      Gradients get a role here rather than being written inline: the same brand
      wash existed at 135deg, 145deg and 90deg in different panels, which read as
      three decisions when it was meant to be one. */
-  --gradient-brand:        linear-gradient(135deg, var(--accent-primary), var(--accent-teal));
-  --gradient-brand-hover:  linear-gradient(135deg, var(--accent-primary-hover), var(--accent-teal));
-  --gradient-brand-bar:    linear-gradient(90deg, var(--accent-primary), var(--accent-teal));
+  --gradient-brand:        linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+  --gradient-brand-hover:  linear-gradient(135deg, var(--accent-primary-hover), var(--accent-secondary));
+  --gradient-brand-bar:    linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
   /* A picked row or item: the accent at a whisper, so it reads as chosen without
      competing with hover (--bg-hover) or a status colour. */
   --bg-selected:           rgb(var(--accent-primary-rgb) / 0.08);
-  --gradient-brand-tint:   linear-gradient(135deg, rgb(var(--accent-primary-rgb) / 0.2), rgb(var(--accent-teal-rgb) / 0.2));
+  --gradient-brand-tint:   linear-gradient(135deg, rgb(var(--accent-primary-rgb) / 0.2), color-mix(in srgb, var(--accent-secondary) 20%, transparent));
   --gradient-accent-purple: linear-gradient(90deg, var(--accent-purple), var(--accent-primary));
   --gradient-accent-deep:  linear-gradient(135deg, var(--accent-secondary), var(--accent-primary));
   --gradient-success:      linear-gradient(135deg, var(--accent-success), var(--accent-teal));
@@ -282,8 +282,8 @@
   --gradient-success-wash-card: linear-gradient(135deg, rgb(var(--accent-success-rgb) / 0.08) 0%, var(--bg-card) 100%);
   --gradient-success-wash-down: linear-gradient(180deg, rgb(var(--accent-success-rgb) / 0.07) 0%, var(--bg-secondary) 100%);
   --gradient-brand-wash:       linear-gradient(135deg, rgb(var(--accent-primary-rgb) / 0.05) 0%, transparent 50%);
-  --gradient-brand-tint-soft:  linear-gradient(135deg, rgb(var(--accent-primary-rgb) / 0.1), rgb(var(--accent-teal-rgb) / 0.1));
-  --gradient-brand-tint-mid:   linear-gradient(135deg, rgb(var(--accent-primary-rgb) / 0.15), rgb(var(--accent-teal-rgb) / 0.15));
+  --gradient-brand-tint-soft:  linear-gradient(135deg, rgb(var(--accent-primary-rgb) / 0.1), color-mix(in srgb, var(--accent-secondary) 10%, transparent));
+  --gradient-brand-tint-mid:   linear-gradient(135deg, rgb(var(--accent-primary-rgb) / 0.15), color-mix(in srgb, var(--accent-secondary) 15%, transparent));
   --gradient-brand-sweep:      linear-gradient(to right, rgb(var(--accent-primary-rgb) / 0.06), rgb(var(--accent-primary-rgb) / 0.8));
   --gradient-supervision:      linear-gradient(135deg, var(--accent-purple), var(--journey-supervision));
   --gradient-meter-fill:       linear-gradient(to top, var(--accent-primary), var(--accent-primary-hover));
@@ -316,7 +316,7 @@
      the palette had ~90 one-off translucent colors whose base had drifted from
      the accent it was meant to match, and none of them changed with the theme.
      Keep each triplet in step with its solid token. */
-  --accent-primary-rgb:  68 147 248;
+  --accent-primary-rgb:  241 105 49;
   --accent-success-rgb:  63 185 80;
   --accent-warning-rgb:  210 153 34;
   --accent-danger-rgb:   248 81 73;
@@ -324,8 +324,8 @@
   --accent-fault-rgb:    240 136 62;
   --accent-teal-rgb:     57 197 207;
   --accent-purple-rgb:   165 165 255;
-  --text-muted-rgb:      107 116 128;
-  --border-primary-rgb:  42 49 58;
+  --text-muted-rgb:      138 140 136;
+  --border-primary-rgb:  46 47 45;
   /* Scrim = the black used behind modals and inside shadows; on-scrim = the
      white used for highlights over it. Named by role, not by colour, because
      they do NOT invert with the theme -- a modal backdrop stays dark in both. */
@@ -348,7 +348,7 @@
   --journey-no-answer:   #f85149;
   --journey-transfer:    #f0883e;
   --journey-supervision: #a855f7;
-  --journey-hangup:      #7a8390;
+  --journey-hangup:      #858782;
   /* ATTEMPT: one pass the auto-dialer made at a lead (its journey opens each attempt
      with one). Deliberately close to --journey-queue, since an attempt is the dialer
      doing the same thing again rather than a new kind of event. */
@@ -393,25 +393,25 @@
   color-scheme: light;
 
   /* ─── Backgrounds ─────────────────────────────── */
-  --bg-primary:   #f6f8fa;
+  --bg-primary:   #f9f9f8;
   --bg-secondary: #ffffff;
-  --bg-tertiary:  #eef1f5;
+  --bg-tertiary:  #ecedeb;
   --bg-card:      #ffffff;
-  --bg-hover:     #f0f3f7;
+  --bg-hover:     #f0f1ef;
   --bg-glass:     var(--bg-secondary);
   --glass-bg:     var(--bg-secondary);
-  --glass-border: rgba(15, 23, 42, 0.06);
+  --glass-border: rgba(31, 32, 30, 0.06);
 
   /* ─── Borders ─────────────────────────────────── */
-  --border:         #d8dee6;
-  --border-primary: #d8dee6;
-  --border-accent:  #c2cbd6;
-  --border-subtle:  rgba(15, 23, 42, 0.08);
+  --border:         #dcddda;
+  --border-primary: #dcddda;
+  --border-accent:  #c4c6c2;
+  --border-subtle:  rgba(31, 32, 30, 0.08);
 
   /* ─── Text ────────────────────────────────────── */
-  --text-primary:   #1c2128;
-  --text-secondary: #5a6573;
-  --text-muted:     #667181;
+  --text-primary:   #1f201e;
+  --text-secondary: #515350;
+  --text-muted:     #686a66;
 
   /* ─── Status colors (darker for contrast on light) */
   --status-idle:          #1a7f37;
@@ -423,20 +423,20 @@
   --status-call:          #1669ea;
   --status-call-bg:       rgba(31, 111, 235, 0.10);
   --status-call-glow:     transparent;
-  --status-unavailable:   #667181;
-  --status-unavailable-bg: rgba(139, 149, 163, 0.12);
+  --status-unavailable:   #686a66;
+  --status-unavailable-bg: rgba(133, 135, 130, 0.12);
   --status-hold:          #714eff;
   --status-hold-bg:       rgba(124, 92, 255, 0.10);
 
   /* ─── Accent palette ──────────────────────────── */
-  --accent:               #1f6feb;
-  --accent-primary:       #1669ea;
-  --accent-primary-hover: #1a5fd0;
-  --accent-hover:         #1a5fd0;
-  --accent-secondary:     #1a5fd0;
+  --accent:               #c9470e;
+  --accent-primary:       #c9470e;
+  --accent-primary-hover: #ac3d0c;
+  --accent-hover:         #ac3d0c;
+  --accent-secondary:     #ac3d0c;
   --accent-teal:          #0b7d85;
   --accent-purple:        #714eff;
-  --accent-light:         rgba(31, 111, 235, 0.10);
+  --accent-light:         rgba(201, 71, 14, 0.1);
   --chart-inbound:        #1f6feb;
   --chart-outbound:       #e0631f;
   --chart-internal:       #0d9aa3;
@@ -465,7 +465,7 @@
 
   /* ─── Channel triplets (light) ────────────────────
      Mirrors of the light solid tokens; see the dark block for the rationale. */
-  --accent-primary-rgb:  31 111 235;
+  --accent-primary-rgb:  201 71 14;
   --accent-success-rgb:  26 127 55;
   --accent-warning-rgb:  154 103 0;
   --accent-danger-rgb:   207 34 46;
@@ -473,8 +473,8 @@
   --accent-fault-rgb:    188 76 0;
   --accent-teal-rgb:     13 154 163;
   --accent-purple-rgb:   124 92 255;
-  --text-muted-rgb:      139 149 163;
-  --border-primary-rgb:  216 222 230;
+  --text-muted-rgb:      104 106 102;
+  --border-primary-rgb:  220 221 218;
   /* Scrim stays dark in the light theme too: a backdrop that inverted would
      stop reading as "behind a modal". */
   --scrim-rgb:           15 23 42;
@@ -491,7 +491,7 @@
   --journey-no-answer:   #cf222e;
   --journey-transfer:    #c2410c;
   --journey-supervision: #7c3aed;
-  --journey-hangup:      #5a6573;
+  --journey-hangup:      #515350;
   --journey-attempt:     #5b21b6;
 
   /* ─── Decorative background tint (removed) ────── */
