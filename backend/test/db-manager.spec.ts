@@ -105,6 +105,36 @@ describe('getExtensionNamesFromDb', () => {
   });
 });
 
+describe('getExtensionNamesFromDb: ps_endpoints.callerid', () => {
+  it('takes the name from the caller ID first, then users.name, then description', async () => {
+    route([
+      [/SELECT id, callerid FROM ps_endpoints/, () => [
+        { id: '1001', callerid: '"Alice Smith" <1001>' },
+        { id: '1002', callerid: 'Bob Jones <1002>' },
+        { id: '1003', callerid: '<1003>' },
+        { id: '1004', callerid: '1004' },
+        { id: '1005', callerid: null },
+      ]],
+      [/FROM users/, () => [{ extension: '1001', name: 'Other' }, { extension: '1003', name: 'Carol' }]],
+      [/SELECT id, description FROM ps_endpoints/, () => [{ id: '1004', description: 'Dave' }, { id: '1005', description: '' }]],
+    ]);
+    expect(await pbx.getExtensionNamesFromDb()).toEqual({
+      '1001': 'Alice Smith', '1002': 'Bob Jones', '1003': 'Carol', '1004': 'Dave',
+    });
+  });
+
+  it('nameFromCallerId: a name only when there is one', () => {
+    expect(pbx.nameFromCallerId('"Alice Smith" <1001>', '1001')).toBe('Alice Smith');
+    expect(pbx.nameFromCallerId('  Front Desk  <200> ', '200')).toBe('Front Desk');
+    expect(pbx.nameFromCallerId('Reception', '200')).toBe('Reception');
+    expect(pbx.nameFromCallerId('<200>', '200')).toBe('');
+    expect(pbx.nameFromCallerId('200', '200')).toBe('');
+    expect(pbx.nameFromCallerId('"" <200>', '200')).toBe('');
+    expect(pbx.nameFromCallerId('+1 256-555-0100 <200>', '200')).toBe('');
+    expect(pbx.nameFromCallerId(undefined, '200')).toBe('');
+  });
+});
+
 describe('setExtensionNameInPbx', () => {
   it('only ever UPDATEs asterisk.users (never inserts a bare row)', async () => {
     route([[/^UPDATE users SET name/, () => ({ affectedRows: 0 })]]);

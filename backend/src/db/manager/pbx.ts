@@ -177,18 +177,52 @@ export async function extensionExistsInPbx(extension: string): Promise<boolean |
   }
 }
 
-/** Extension -> display name, from asterisk.users, topped up from ps_endpoints.description. */
+/**
+ * The display name inside a PJSIP `callerid` (`"Alice Smith" <1001>`, `Alice Smith <1001>` or a
+ * bare `Alice Smith`), or '' when there is none: an empty value, only the number (`<1001>`,
+ * `1001`) or the extension itself is not a name.
+ */
+export function nameFromCallerId(raw: unknown, ext: string): string {
+  let name = String(raw ?? '').trim();
+  const lt = name.indexOf('<');
+  if (lt >= 0) name = name.slice(0, lt);
+  name = name.trim().replace(/^"(.*)"$/s, '$1').trim();
+  if (!name || name === ext || /^[0-9+*#\s-]+$/.test(name)) return '';
+  return name;
+}
+
+/**
+ * Extension -> display name. In order, each filling only the extensions still without one:
+ * ps_endpoints.callerid (the name part), asterisk.users.name, ps_endpoints.description.
+ */
 export async function getExtensionNamesFromDb(): Promise<Record<string, string>> {
   const extensionNames: Record<string, string> = {};
   try {
     await withConnection(async (conn) => {
-      // Try FreePBX users table first (name field)
+      // The name in the endpoint's caller ID ("Alice Smith" <1001>) comes first.
+      try {
+        const endpoints = await query(
+          "SELECT id, callerid FROM ps_endpoints WHERE id REGEXP '^[0-9]+$' ORDER BY CAST(id AS UNSIGNED)",
+          [],
+          conn,
+        );
+        for (const e of endpoints) {
+          if (!truthy(e.id)) continue;
+          const ext = String(e.id);
+          const name = nameFromCallerId(e.callerid, ext);
+          if (name) extensionNames[ext] = name;
+        }
+      } catch (e) {
+        log.debug('Could not get names from ps_endpoints.callerid: %s', e);
+      }
+
+      // Then the FreePBX users table (name field)
       try {
         const users = await query('SELECT extension, name FROM users WHERE extension IS NOT NULL ORDER BY extension', [], conn);
         for (const u of users) {
           if (!truthy(u.extension)) continue;
           const name: string = u.name || '';
-          if (name) extensionNames[String(u.extension)] = name;
+          if (name && !(String(u.extension) in extensionNames)) extensionNames[String(u.extension)] = name;
         }
       } catch (e) {
         log.debug('Could not get names from users table: %s', e);
