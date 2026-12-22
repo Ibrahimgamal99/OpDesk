@@ -2934,6 +2934,7 @@ select.form-input option:checked {
 }
 
 .softphone-dialpad-row {
+  direction: ltr;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: clamp(6px, 1.5vw, 12px);
