@@ -392,9 +392,9 @@ html[lang='ar'] body * {
 .header-bell-dropdown {
   position: absolute;
   top: 100%;
-  right: 0;
+  inset-inline-end: 0;
   margin-top: 6px;
-  min-width: 320px;
+  min-width: min(320px, calc(100vw - 16px));
   max-width: 400px;
   max-height: 70vh;
   overflow: auto;
