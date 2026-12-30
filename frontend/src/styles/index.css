@@ -23,6 +23,19 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* Vazirmatn is licensed under the SIL Open Font License 1.1; see assets/fonts/vazirmatn/OFL.txt. */
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('../assets/fonts/vazirmatn/Vazirmatn[wght].woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+html[lang='fa'] body {
+  font-family: 'Vazirmatn', 'Noto Sans Arabic', 'Tajawal', 'Cairo', 'Segoe UI', 'Inter', 'Roboto', sans-serif;
+}
+
 html[lang='ar'] body {
   font-family: 'Noto Sans Arabic', 'Tajawal', 'Cairo', 'Segoe UI', 'Inter', 'Roboto', sans-serif;
 }
